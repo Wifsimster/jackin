@@ -1,0 +1,23 @@
+# Ne tourne pas dans ce dépôt : jackin-releases.mjs le pousse dans jackin-releases avec les fichiers
+# d'une version, pour que ce dépôt crée la release avec ses propres droits.
+name: Publication
+on:
+  push:
+    branches: ["publication/v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          tag=${GITHUB_REF_NAME#publication/}
+          gh release create "$tag" --target main --title "JackIn ${tag#v}" --notes-file notes.md \
+            JackIn_*_x64-setup.exe latest.json
+      - run: gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$GITHUB_REF_NAME"
