@@ -1,48 +1,126 @@
-# JackIn
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" alt="Logo de JackIn" width="96">
+</p>
 
-Console SSH pour Windows : Rust (Tauri 2, russh), React, coss ui, xterm.js.
+<h1 align="center">JackIn</h1>
 
-- [Plan et décisions](docs/PLAN.md)
-- Installeurs : [jackin-releases](https://github.com/DamienBattistella/jackin-releases/releases/latest)
+<p align="center">
+  Tous vos serveurs dans une seule fenêtre Windows : vous vous y connectez en un clic,<br>
+  vous y travaillez, et vous voyez tout de suite s'ils vont bien.
+</p>
 
-## Organisation
+<p align="center">
+  <a href="https://github.com/DamienBattistella/jackin-releases/releases/latest"><strong>Télécharger la dernière version</strong></a>
+</p>
 
-| Dossier | Rôle |
-|---|---|
-| `crates/jackin-core` | SSH, authentification, clés, tunnels, liens, moniteur du serveur. Sans interface, testable partout |
-| `crates/jackin-store` | Sessions enregistrées, import MobaXterm |
-| `src-tauri` | Fenêtre, commandes, mises à jour |
-| `src` | Interface React |
-| `e2e` | Tests de l'interface dans un navigateur, backend simulé |
+![Fenêtre de JackIn : la liste des serveurs à gauche, le travail en cours à droite, l'état du serveur en bas](docs/captures/apercu.png)
 
-## Développer
+## Table des matières
 
-Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, puis `npm install` et `npm run tauri dev`.
+- [À quoi sert JackIn ?](#à-quoi-sert-jackin-)
+- [Ce que vous pouvez faire](#ce-que-vous-pouvez-faire)
+- [Une connexion de confiance](#une-connexion-de-confiance)
+- [Démarrer](#démarrer)
+- [Où en est le produit](#où-en-est-le-produit)
+- [Pour l'équipe technique](#pour-léquipe-technique)
 
-| Commande | Effet |
-|---|---|
-| `npm run check` | Format, lint et types |
-| `npm test`, `npm run e2e` | Tests de l'interface |
-| `node scripts/icons.mjs` | Régénère les icônes depuis `src-tauri/icons/logo.svg` et `public/favicon.svg` (petites tailles) |
-| `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux |
-| `cargo clippy -p jackin` | Analyse de l'application, après `npm run build` |
+## À quoi sert JackIn ?
 
-## Données sur le PC
+JackIn s'adresse aux personnes qui interviennent chaque jour sur des serveurs depuis un PC Windows : exploitation, développement, support.
 
-| Donnée | Emplacement |
-|---|---|
-| Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak` |
-| Clés | `%USERPROFILE%\.ssh`, au format OpenSSH |
-| Mots de passe et passphrases retenus | Gestionnaire d'identification Windows, service « JackIn » |
+- **Gagner du temps** : chaque serveur est enregistré une fois, puis s'ouvre en un clic.
+- **S'y retrouver** : les serveurs sont rangés par client, par projet ou par environnement.
+- **Voir venir les problèmes** : l'état du serveur reste affiché pendant le travail.
+- **Travailler l'esprit tranquille** : aucun mot de passe n'est conservé sans votre accord.
+- **Changer d'outil sans tout ressaisir** : vos serveurs MobaXterm se reprennent en une fois.
 
-## Publier une version
+## Ce que vous pouvez faire
 
-1. Changer la version dans `package.json` et `Cargo.toml`, puis pousser sur `main`.
-2. Attendre que la CI réussisse : elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](docs/PLAN.md#budget-de-performance).
-3. `scripts/release.sh "Notes de version"` : fait signer l'installeur de cette CI, puis le publie. Les applications installées la proposeront d'elles-mêmes.
+### Ajouter un serveur en quelques secondes
 
-La signature a son propre workflow, `signature.yml`, seul à recevoir la clé privée (secret `TAURI_SIGNING_PRIVATE_KEY`). **Si elle est perdue, les versions installées ne pourront plus se mettre à jour.** Si la clé a un mot de passe, il va dans `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « Se connecter » l'enregistre au passage.
 
-## Diagnostiquer
+Vous venez de MobaXterm ? Le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion.
 
-« À propos » → « Ouvrir le journal » montre `%LOCALAPPDATA%\dev.jackin.app\logs\jackin.log`. Il contient des noms de serveurs et d'utilisateurs, jamais de mot de passe ni de passphrase.
+![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)
+
+### Ranger ses serveurs à sa façon
+
+Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour le repérer d'un coup d'œil. La recherche retrouve un serveur en quelques lettres.
+
+![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
+
+### Surveiller la santé du serveur
+
+Une barre affiche en direct la charge, la mémoire, le réseau et l'espace disque. Une mesure trop haute passe à l'orange dès 80 %, puis au rouge dès 90 %.
+
+Il n'y a rien à installer sur le serveur. Cette barre fonctionne avec les serveurs Linux ; ailleurs, elle se masque d'elle-même.
+
+![Barre de suivi du serveur : un disque plein à 92 % est signalé en rouge](docs/captures/moniteur.png)
+
+### Se connecter sans mot de passe
+
+Une clé est un badge numérique qui remplace le mot de passe. JackIn la crée, l'installe sur le serveur de votre choix et vérifie qu'elle fonctionne.
+
+Vous voyez aussi combien de serveurs utilisent chaque clé, et lesquelles ne sont pas protégées.
+
+![Liste des clés, avec leur protection et le nombre de serveurs qui les utilisent](docs/captures/cles.png)
+
+### Relire une page avant sa mise en ligne
+
+Une page encore en préparation sur le serveur s'ouvre dans le navigateur de votre PC : maintenez Ctrl et cliquez sur son lien. Cet accès reste limité à votre PC.
+
+![Lien vers une page en préparation, ouvert depuis JackIn](docs/captures/lien.png)
+
+### Reprendre après une coupure
+
+Si la connexion tombe, ce qui était affiché reste à l'écran. Un bouton « Reconnecter » relance la session au même endroit de la fenêtre.
+
+## Une connexion de confiance
+
+Chaque serveur possède une empreinte, l'équivalent d'une carte d'identité. JackIn la contrôle à chaque connexion.
+
+```mermaid
+graph LR
+    A[Vous ouvrez un serveur] --> B{Son empreinte<br>est-elle connue ?}
+    B -->|Première fois| C[Vous la vérifiez<br>et l'acceptez]
+    B -->|Oui, identique| D[Vous vous identifiez]
+    B -->|Elle a changé| E[Connexion bloquée]
+    C --> D
+    D --> F[Vous travaillez]
+```
+
+La première fois, JackIn vous demande votre accord. Ensuite, il ne vous dérange que si l'empreinte change : il bloque alors la connexion, car un autre serveur pourrait se faire passer pour le vôtre.
+
+![Demande d'accord à la première connexion à un serveur](docs/captures/confiance.png)
+
+- **Mots de passe** : demandés à la connexion. Ils sont retenus seulement si vous cochez la case, et dans le coffre-fort de Windows.
+- **Double vérification** : si le serveur demande un code en plus, JackIn vous le demande aussi.
+- **Collage protégé** : coller plusieurs lignes demande une confirmation, pour éviter une fausse manœuvre.
+
+## Démarrer
+
+1. **Téléchargez** l'installeur depuis la [page des versions](https://github.com/DamienBattistella/jackin-releases/releases/latest). Il faut Windows 10 ou 11, en 64 bits.
+2. **Installez** JackIn. Windows peut afficher un avertissement, car l'installeur ne porte pas de certificat d'éditeur.
+3. **Ajoutez** un premier serveur, ou importez ceux de MobaXterm.
+
+Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniquement quand vous le décidez, et JackIn vous prévient si des connexions sont ouvertes.
+
+## Où en est le produit
+
+| Disponible | Prévu | Hors périmètre de la première version |
+|---|---|---|
+| Serveurs, dossiers, icônes et recherche | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
+| Import depuis MobaXterm | Reconnexion automatique | Synchronisation entre plusieurs PC |
+| Suivi de la santé du serveur | Réglages : thèmes, polices, raccourcis | Comptes utilisateurs |
+| Gestion des clés | Export et import des réglages | Versions Mac et Linux |
+| Mises à jour intégrées | Interface en anglais | |
+
+## Pour l'équipe technique
+
+- [Guide de développement](docs/DEVELOPPEMENT.md) : organisation du code, commandes, publication d'une version, diagnostic.
+- [Plan et décisions](docs/PLAN.md) : choix de conception, étapes et critères d'acceptation.
+
+---
+
+<sub>Les captures montrent des serveurs fictifs.</sub>
