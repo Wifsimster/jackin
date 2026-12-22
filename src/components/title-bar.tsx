@@ -17,7 +17,8 @@ export function TitleBar({ session }: { session?: SavedSession }) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: un clic ici ne doit pas retirer le clavier au terminal
     <header
-      className="group/title grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-card text-xs [app-region:drag]"
+      // Devant le voile d'un dialogue, qui couvre toute la page.
+      className="group/title relative z-10 grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-card text-xs [app-region:drag]"
       data-unfocused={!focused || undefined}
       onMouseDown={(e) => e.preventDefault()}
     >

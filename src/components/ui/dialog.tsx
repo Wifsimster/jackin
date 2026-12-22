@@ -12,7 +12,25 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 export const DialogCreateHandle: typeof DialogPrimitive.createHandle =
   DialogPrimitive.createHandle;
 
-export const Dialog: typeof DialogPrimitive.Root = DialogPrimitive.Root;
+/** La barre de titre est hors du dialogue, mais y cliquer ne doit pas le fermer. */
+export function Dialog({
+  onOpenChange,
+  ...props
+}: DialogPrimitive.Root.Props): React.ReactElement {
+  return (
+    <DialogPrimitive.Root
+      {...props}
+      onOpenChange={(open, details) => {
+        const { target } = details.event;
+        const around =
+          target instanceof Element &&
+          target.closest("[data-slot=dialog-viewport]");
+        if (details.reason === "outside-press" && !around) details.cancel();
+        else onOpenChange?.(open, details);
+      }}
+    />
+  );
+}
 
 export const DialogPortal: typeof DialogPrimitive.Portal =
   DialogPrimitive.Portal;

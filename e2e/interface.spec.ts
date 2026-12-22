@@ -1269,7 +1269,22 @@ test("la barre de titre montre la session et pilote la fenêtre", async ({
       .map((c) => c.args.button),
   )
   expect(pressed).toEqual(["maximize", "maximize", "minimize", "close"])
+  await page.mouse.click(300, 18)
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+
+  // Attraper la fenêtre pendant une question n'y répond pas.
+  await page.evaluate(() =>
+    window.emit({ type: "secret", id: 6, label: "Code", refused: false }),
+  )
+  const code = page.getByLabel("Code")
+  await code.fill("12")
+  await page.mouse.click(300, 18)
+  await expect(code).toBeFocused()
+  await page.mouse.click(300, 700)
+  await expect(code).toBeHidden()
+  expect(await answers(page)).toEqual([
+    { id: 6, answers: null, remember: false },
+  ])
 })
 
 test("le journal s'ouvre depuis À propos", async ({ page }) => {

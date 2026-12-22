@@ -129,15 +129,6 @@ try {
   await page.locator("dl").waitFor({ state: "hidden" })
   await page.locator(".xterm-screen").click()
 
-  await page.evaluate(() => {
-    window.trace = []
-    for (const type of ["mousedown", "mouseup", "click", "dblclick", "focusin", "focusout", "blur", "focus"])
-      window.addEventListener(
-        type,
-        (e) => window.trace.push(`${type}:${e.target?.tagName ?? "fenêtre"}`),
-        true,
-      )
-  })
   const before = await inWindow("outer_position")
   const grip = await center(page.getByRole("banner").getByText("JackIn"))
   const [x, y] = grip.split(" ").map(Number)
@@ -152,7 +143,6 @@ try {
     await hand(`clic ${title}`)
     await shown.waitFor()
   }
-  console.log("TRACE", await page.evaluate(() => [...window.trace, document.activeElement.className].join(" ")))
   // Le vrai clavier est resté au terminal.
   const prompts = (shown) => shown.split(/^\S+ .*>/m).length
   const known = prompts(await screen())
