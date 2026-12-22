@@ -8,7 +8,7 @@ use std::{
 
 use jackin_core::{
     Auth, BoxFuture, Credits, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions,
-    Reading, Secret, Session, SessionOptions, Tunnel, classify_link,
+    Reading, Secret, Session, SessionOptions, classify_link,
 };
 use jackin_store::SavedSession;
 use serde::Serialize;
@@ -46,7 +46,6 @@ struct Live {
     monitor: watch::Sender<bool>,
     task: JoinHandle<()>,
     session: Option<Arc<Session>>,
-    tunnels: HashMap<(String, u16), Tunnel>,
 }
 
 #[derive(Default)]
@@ -218,6 +217,11 @@ pub fn start_session(
     let task = tauri::async_runtime::spawn({
         let (app, id, credits) = (app.clone(), id.clone(), credits.clone());
         async move {
+            let Hop {
+                user, host, port, ..
+            } = &options.target;
+            let server = format!("{user}@{host}:{port}");
+            tracing::info!(server, bastions = options.jumps.len(), "connexion demandée");
             let end = run(
                 &app,
                 &id,
@@ -232,10 +236,19 @@ pub fn start_session(
             )
             .await;
             let _ = events.send(match end {
-                Ok(status) => Event::Closed { status },
-                Err(error) => Event::Failed {
-                    message: error.to_string(),
-                },
+                Ok(status) => {
+                    match status {
+                        Some(status) => tracing::info!(server, status, "session terminée"),
+                        None => tracing::warn!(server, "connexion coupée"),
+                    }
+                    Event::Closed { status }
+                }
+                Err(error) => {
+                    tracing::warn!(server, "échec : {error}");
+                    Event::Failed {
+                        message: error.to_string(),
+                    }
+                }
             });
             lock(&app.state::<Sessions>().live).remove(&id);
         }
@@ -248,7 +261,6 @@ pub fn start_session(
             monitor,
             task,
             session: None,
-            tunnels: HashMap::new(),
         },
     );
     Ok(())
@@ -285,6 +297,7 @@ async fn run(
     if let Some(live) = lock(&app.state::<Sessions>().live).get_mut(id) {
         live.session = Some(session.clone());
     }
+    tracing::info!("session ouverte");
     let _ = events.send(Event::Connected);
     let monitor = async {
         // Une panne du moniteur ne concerne pas le terminal.
@@ -352,6 +365,7 @@ pub fn acknowledge(sessions: State<'_, Sessions>, id: String, bytes: usize) {
 pub async fn end_session(sessions: State<'_, Sessions>, id: String) -> Result<(), String> {
     let live = lock(&sessions.live).remove(&id);
     if let Some(live) = live {
+        tracing::info!("session fermée par l'utilisateur");
         live.task.abort();
         if let Some(session) = live.session {
             session.disconnect().await;
@@ -376,31 +390,14 @@ pub async fn open_link(
         }
         Some(LinkTarget::RemoteLocal { url, host, port }) => (url, host, port),
     };
-    let target = (host, port);
-    let (existing, session) = {
-        let live = lock(&sessions.live);
-        let live = live.get(&id).ok_or("Session fermée")?;
-        (
-            live.tunnels.get(&target).map(|tunnel| tunnel.local_port),
-            live.session.clone().ok_or("Session fermée")?,
-        )
-    };
-    let local = match existing {
-        Some(local) => local,
-        None => {
-            let tunnel = session
-                .tunnel(target.0.clone(), port)
-                .await
-                .map_err(|e| e.to_string())?;
-            let local = tunnel.local_port;
-            lock(&sessions.live)
-                .get_mut(&id)
-                .ok_or("Session fermée")?
-                .tunnels
-                .insert(target, tunnel);
-            local
-        }
-    };
+    let session = lock(&sessions.live)
+        .get(&id)
+        .and_then(|live| live.session.clone())
+        .ok_or("Session fermée")?;
+    let local = session.reach(host, port).await.map_err(|error| {
+        tracing::warn!("tunnel impossible : {error}");
+        error.to_string()
+    })?;
     // 127.0.0.1 plutôt que localhost : ::1 pourrait désigner un autre service du PC.
     url.set_host(Some("127.0.0.1")).map_err(|e| e.to_string())?;
     url.set_port(Some(local)).map_err(|()| "Port invalide")?;

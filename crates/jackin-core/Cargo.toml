@@ -6,7 +6,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+data-encoding = "2.11.1"
 futures-util = "0.3.34"
+hmac = "0.13.0"
 rand = "0.10"
 # `ring` plutôt que `aws-lc-rs` : pas de NASM ni de CMake pour compiler sous Windows.
 russh = { version = "0.66.2", default-features = false, features = [
@@ -14,6 +16,7 @@ russh = { version = "0.66.2", default-features = false, features = [
   "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
 ] }
 serde = { version = "1.0.230", features = ["derive"] }
+sha1 = "0.11.0"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tracing = "0.1.45"
@@ -23,4 +26,4 @@ zeroize = "1.9.2"
 [dev-dependencies]
 serde_json = "1.0.157"
 tempfile = "3"
-tokio = { version = "1.55.0", features = ["full"] }
+tokio = { version = "1.55.0", features = ["full", "test-util"] }

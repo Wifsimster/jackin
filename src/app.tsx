@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
+import { ErrorMessage } from "@/components/error-message"
 import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
 import { KeysView } from "@/components/keys-view"
 import type { MonitorSettings } from "@/components/monitor-bar"
@@ -110,6 +111,7 @@ export function App() {
     const tab: Tab = {
       id,
       attempt: 0,
+      opened: false,
       session,
       status: "connecting",
       prompt: null,
@@ -133,8 +135,8 @@ export function App() {
     setView({ kind: "tab", id: tab.id })
   }
   /** La session a pu être modifiée depuis son ouverture. */
-  const retry = (tab: Tab) =>
-    reconnect(tab, sessions.find((s) => s.id === tab.session.id) ?? tab.session)
+  const current = (tab: Tab) =>
+    sessions.find((s) => s.id === tab.session.id) ?? tab.session
   const close = (id: number) => {
     const index = tabs.findIndex((tab) => tab.id === id)
     const left = tabs.filter((tab) => tab.id !== id)
@@ -261,7 +263,7 @@ export function App() {
       case "notice":
         return setNotice(event.message)
       case "connected":
-        return patch(id, { status: "connected" })
+        return patch(id, { status: "connected", opened: true })
       case "failed":
         return patch(id, {
           status: "failed",
@@ -350,32 +352,28 @@ export function App() {
               sessions={sessions}
             />
           )}
-          {tabs.map((tab) =>
-            tab.status === "failed" ? (
-              tab === active && (
-                <Failure
+          {tabs.map(
+            (tab) =>
+              (tab.opened || tab.status !== "failed") && (
+                <TerminalView
+                  active={tab === active}
+                  attempt={tab.attempt}
                   key={tab.id}
-                  onEdit={() =>
-                    showForm(
-                      sessions.find((s) => s.id === tab.session.id) ??
-                        tab.session,
-                    )
-                  }
-                  onRetry={() => retry(tab)}
-                  tab={tab}
+                  monitor={monitor}
+                  onEvent={(event) => onEvent(tab.id, event)}
+                  onMonitor={setMonitor}
+                  onNotice={setNotice}
+                  saved={tab.session}
                 />
-              )
-            ) : (
-              <TerminalView
-                active={tab === active}
-                key={`${tab.id}-${tab.attempt}`}
-                monitor={monitor}
-                onMonitor={setMonitor}
-                onEvent={(event) => onEvent(tab.id, event)}
-                onNotice={setNotice}
-                saved={tab.session}
-              />
-            ),
+              ),
+          )}
+          {active?.status === "failed" && (
+            <Failure
+              key={active.id}
+              onEdit={() => showForm(current(active))}
+              onRetry={() => reconnect(active, current(active))}
+              tab={active}
+            />
           )}
         </div>
       </div>
@@ -426,7 +424,7 @@ export function App() {
           </Button>
         )}
         {active?.status === "ended" && (
-          <Button onClick={() => retry(active)} size="xs">
+          <Button onClick={() => reconnect(active, current(active))} size="xs">
             Reconnecter
           </Button>
         )}
@@ -462,6 +460,26 @@ export function App() {
 }
 
 function Failure(props: { tab: Tab; onRetry: () => void; onEdit: () => void }) {
+  const actions = (
+    <div className="flex shrink-0 gap-2">
+      <Button autoFocus onClick={props.onRetry}>
+        Réessayer
+      </Button>
+      <Button onClick={props.onEdit} variant="outline">
+        Modifier la session
+      </Button>
+    </div>
+  )
+  // Sous le terminal : ce qu'il affichait avant la coupure reste consultable.
+  if (props.tab.opened)
+    return (
+      <div className="flex shrink-0 items-end gap-3 border-t p-3">
+        <div className="min-w-0 flex-1">
+          <ErrorMessage>{props.tab.message ?? ""}</ErrorMessage>
+        </div>
+        {actions}
+      </div>
+    )
   return (
     <main className="grid flex-1 place-items-center p-6">
       <div className="flex max-w-lg flex-col items-center gap-4 text-center">
@@ -474,14 +492,7 @@ function Failure(props: { tab: Tab; onRetry: () => void; onEdit: () => void }) {
         >
           {props.tab.message}
         </p>
-        <div className="flex gap-2">
-          <Button autoFocus onClick={props.onRetry}>
-            Réessayer
-          </Button>
-          <Button onClick={props.onEdit} variant="outline">
-            Modifier la session
-          </Button>
-        </div>
+        {actions}
       </div>
     </main>
   )

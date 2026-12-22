@@ -18,6 +18,8 @@ declare global {
     keys: Record<string, unknown>[]
     agent: string[] | null
     finish: (error?: string) => void
+    /** Réponse de `open_link` si le tunnel échoue. */
+    refusal?: string
   }
 }
 
@@ -199,6 +201,7 @@ async function fakeBackend(page: Page) {
           window.clipboard = String(args.text)
           return null
         case "open_link":
+          if (window.refusal) throw window.refusal
           return String(args.url).includes("localhost") ? 3000 : null
         case "measure":
           return {
@@ -369,7 +372,10 @@ test("connexion, empreinte, passphrase et saisie", async ({ page }) => {
 })
 
 test("une session en échec se corrige et se relance", async ({ page }) => {
-  await connect(page)
+  await fakeBackend(page)
+  await page.getByLabel("Serveur").fill("bob@demo-web:2222")
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.waitForFunction(() => "emit" in window)
   await page.evaluate(() =>
     window.emit({ type: "failed", message: "Authentification refusée" }),
   )
@@ -927,16 +933,139 @@ test("le volume affiché est accusé, la session se ferme", async ({ page }) => 
   await page.screenshot({ path: "test-results/mesures.png" })
   await page.keyboard.press("Escape")
 
+  await page.getByRole("button", { name: "Déconnecter" }).click()
+  await expect(page.locator(".xterm")).toHaveCount(0)
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.calls.some((call) => call.command === "end_session"),
+      ),
+    )
+    .toBe(true)
+})
+
+/** Coupe la connexion, clique sur « Reconnecter » et attend la nouvelle session. */
+async function cutAndReconnect(page: Page) {
+  const before = (await started(page)).length
   await page.evaluate(() => window.emit({ type: "closed", status: null }))
   await expect(page.getByText("Connexion coupée")).toBeVisible()
   await page.getByRole("button", { name: "Reconnecter" }).click()
+  await expect.poll(() => started(page)).toHaveLength(before + 1)
+}
+
+const screen = async (page: Page) =>
+  (await page.locator(".xterm-rows").innerText()).replaceAll("\u00a0", " ")
+
+test("se reconnecter garde l'affichage et remet le terminal d'aplomb", async ({
+  page,
+}) => {
+  await connect(page)
+  // Coupé en plein tmux : second écran, souris et collage encadré actifs, séquence incomplète.
+  await page.evaluate(() =>
+    window.output(
+      "résultat précieux\r\n$ tmux\x1b[?1049h\x1b[?1000;1006;2004h\x1b[31mtmux\x1b[3",
+    ),
+  )
+  await expect.poll(() => screen(page)).toContain("tmux")
+  await cutAndReconnect(page)
+
+  await page.evaluate(() => {
+    window.emit({ type: "connected" })
+    window.output("bob@demo-web:~$ ")
+  })
+  await expect.poll(() => screen(page)).toContain("bob@demo-web:~$")
+  expect(await screen(page)).toMatch(
+    /résultat précieux[\s\S]*Reconnexion[\s\S]*bob@demo-web/,
+  )
+  await page.screenshot({ path: "test-results/reconnexion.png" })
+
+  // Le moniteur mesure la nouvelle session.
+  await expect(page.getByText("Mesures en attente…")).toBeVisible()
+  const watched = await page.evaluate(() => {
+    const last = (command: string) =>
+      window.calls.filter((c) => c.command === command).at(-1)?.args
+    return [
+      last("start_session")?.id === last("set_monitor")?.id,
+      last("set_monitor")?.visible,
+    ]
+  })
+  expect(watched).toEqual([true, true])
+
+  // La souris sélectionne à nouveau au lieu d'être envoyée au serveur.
+  await select(page, 0, 0, 7)
+  await page.keyboard.press("Control+c")
+  await expect
+    .poll(() => page.evaluate(() => window.clipboard))
+    .toBe("résultat")
+  await page.keyboard.press("Control+v")
+  await expect.poll(() => sent(page)).toBe("résultat")
+})
+
+test("un serveur qui efface l'écran à l'ouverture ne perd rien", async ({
+  page,
+}) => {
+  await connect(page)
+  await page.evaluate(() => window.output("résultat précieux\r\n"))
+  await cutAndReconnect(page)
+  await page.evaluate(() => window.output("\x1b[2J\x1b[HC:\\>"))
+  await expect.poll(() => screen(page)).toContain("C:\\>")
+  expect(await screen(page)).not.toContain("résultat précieux")
+  await page.locator(".xterm-screen").hover()
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, -2000)
+      return screen(page)
+    })
+    .toContain("résultat précieux")
+})
+
+test("une reconnexion impossible garde le terminal et dit pourquoi", async ({
+  page,
+}) => {
+  await connect(page)
+  await page.evaluate(() => window.output("résultat précieux\r\n"))
+  await cutAndReconnect(page)
+  await page.evaluate(() =>
+    window.emit({ type: "failed", message: "Le serveur ne répond pas" }),
+  )
+  await expect(page.getByRole("alert")).toHaveText("Le serveur ne répond pas")
+  expect(await screen(page)).toContain("résultat précieux")
+  await page.screenshot({ path: "test-results/reconnexion-impossible.png" })
+  await page.getByRole("button", { name: "Réessayer" }).click()
+  await expect(page.getByRole("alert")).toBeHidden()
+  await expect.poll(() => started(page)).toHaveLength(3)
+  expect(await screen(page)).toContain("résultat précieux")
+})
+
+test("un tunnel impossible est expliqué", async ({ page }) => {
+  await connect(page)
+  await page.evaluate(() => {
+    window.refusal = "Rien ne répond sur localhost:3000 côté serveur"
+    window.output("http://localhost:3000/")
+  })
+  await page.waitForTimeout(200)
+  const url = await cell(page, 0, 10)
+  await page.mouse.move(url.x, url.y)
+  await page.keyboard.down("Control")
+  await page.mouse.click(url.x, url.y)
+  await page.keyboard.up("Control")
+  await expect(
+    page.getByText("Rien ne répond sur localhost:3000"),
+  ).toBeVisible()
+  await expect(page.getByText("Tunnel ouvert")).toBeHidden()
+})
+
+test("le journal s'ouvre depuis À propos", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await page.getByRole("button", { name: "Ouvrir le journal" }).click()
   await expect
     .poll(() =>
-      page.evaluate(
-        () => window.calls.filter((c) => c.command === "start_session").length,
+      page.evaluate(() =>
+        window.calls.some((call) => call.command === "show_journal"),
       ),
     )
-    .toBe(2)
+    .toBe(true)
 })
 
 test("sans effets d'animation dans Windows, rien ne se joue", async ({

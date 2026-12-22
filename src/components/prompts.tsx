@@ -182,8 +182,9 @@ function HostKeyDialog(props: {
           </div>
           {prompt.knownWithOtherType && (
             <p className="text-warning-foreground">
-              Attention : ce serveur est déjà connu, avec une clé d'un autre
-              type. N'accepte que si ce changement est attendu.
+              Attention : ce serveur est déjà connu, avec une clé d'un type
+              ancien que JackIn ne peut pas vérifier. N'accepte qu'après avoir
+              comparé l'empreinte.
             </p>
           )}
         </DialogPanel>

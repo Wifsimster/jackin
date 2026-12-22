@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc,
@@ -12,19 +13,31 @@ use russh::{
     ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred,
     client::{self, Handle, Msg},
     keys::{
-        HashAlg, PublicKeyOrCertificate,
-        known_hosts::{known_host_keys_path, learn_known_hosts_path},
+        Algorithm, HashAlg, PublicKey, PublicKeyOrCertificate, known_hosts::learn_known_hosts_path,
     },
 };
 use tokio::{
     net::TcpStream,
-    sync::{Notify, mpsc},
+    sync::{Mutex, Notify, mpsc},
     time::timeout,
 };
 
-use crate::{Auth, Error, HostKeyQuestion, Prompter, Tunnel, auth::authenticate};
+use crate::{
+    Auth, Error, HostKeyQuestion, Prompter,
+    auth::authenticate,
+    known_hosts::{KnownHosts, Verdict, host_name},
+    patience::Patience,
+    tunnel::{self, Tunnel},
+};
 
+/// Pour joindre un serveur, puis pour négocier la connexion.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Plus long : valider une demande sur son téléphone prend du temps. C'est aussi le délai
+/// qu'OpenSSH accorde par défaut.
+const AUTH_TIMEOUT: Duration = Duration::from_secs(120);
+/// Un serveur muet est déclaré perdu après `KEEPALIVE_MAX + 1` intervalles, soit 40 s.
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const KEEPALIVE_MAX: usize = 3;
 const MAX_BATCH: usize = 128 * 1024;
 /// Volume envoyé à l'interface sans accusé de traitement avant de suspendre la lecture.
 const HIGH_WATER: usize = 1024 * 1024;
@@ -50,7 +63,13 @@ pub(crate) struct Client {
     host: String,
     port: u16,
     known_hosts: PathBuf,
+    /// Types de clés demandés au serveur, les types déjà connus en premier.
+    requested: Vec<Algorithm>,
     prompter: Arc<dyn Prompter>,
+}
+
+fn described(key: &PublicKey) -> String {
+    format!("{} {}", key.algorithm(), key.fingerprint(HashAlg::Sha256))
 }
 
 impl client::Handler for Client {
@@ -58,29 +77,29 @@ impl client::Handler for Client {
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Error> {
         let key = key.public_key();
-        let known = if self.known_hosts.exists() {
-            known_host_keys_path(&self.host, self.port, &self.known_hosts)
-                .map_err(|e| Error::KnownHosts(e.to_string()))?
-        } else {
-            Vec::new()
-        };
-        if known
-            .iter()
-            .any(|(_, recorded)| recorded.key_data() == key.key_data())
-        {
-            return Ok(true);
-        }
-        let received = key.fingerprint(HashAlg::Sha256).to_string();
-        if let Some((line, recorded)) = known
-            .iter()
-            .find(|(_, recorded)| recorded.algorithm() == key.algorithm())
-        {
-            return Err(Error::HostKeyChanged {
-                received,
-                known: recorded.fingerprint(HashAlg::Sha256).to_string(),
-                file: self.known_hosts.display().to_string(),
-                line: *line,
-            });
+        // Relu à chaque fois : la clé est aussi vérifiée quand la connexion renouvelle ses clés.
+        let known = KnownHosts::read(&self.known_hosts, &self.host, self.port)
+            .map_err(|e| Error::KnownHosts(e.to_string()))?;
+        let file = || self.known_hosts.display().to_string();
+        match known.check(&key, &self.requested) {
+            Verdict::Known => return Ok(true),
+            Verdict::Changed(recorded) => {
+                return Err(Error::HostKeyChanged {
+                    received: described(&key),
+                    known: described(&recorded.key),
+                    file: file(),
+                    line: recorded.line,
+                    name: host_name(&self.host, self.port),
+                });
+            }
+            Verdict::Revoked(recorded) => {
+                return Err(Error::HostKeyRevoked {
+                    received: described(&key),
+                    file: file(),
+                    line: recorded.line,
+                });
+            }
+            Verdict::Unknown => {}
         }
         let accepted = self
             .prompter
@@ -88,14 +107,15 @@ impl client::Handler for Client {
                 host: self.host.clone(),
                 port: self.port,
                 algorithm: key.algorithm().to_string(),
-                fingerprint: received,
+                fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
                 known_with_other_type: !known.is_empty(),
             })
             .await;
         if !accepted {
             return Err(Error::HostKeyRejected);
         }
-        learn_known_hosts_path(&self.host, self.port, &key, &self.known_hosts)
+        let host = self.host.to_ascii_lowercase();
+        learn_known_hosts_path(&host, self.port, &key, &self.known_hosts)
             .map_err(|e| Error::KnownHosts(e.to_string()))?;
         Ok(true)
     }
@@ -105,6 +125,8 @@ pub struct Session {
     pub(crate) handle: Arc<Handle<Client>>,
     /// Les bastions portent la connexion : les abandonner la couperait.
     _jumps: Vec<Handle<Client>>,
+    /// Ouverts à la demande, fermés avec la session.
+    tunnels: Mutex<HashMap<(String, u16), Tunnel>>,
 }
 
 impl Session {
@@ -112,21 +134,30 @@ impl Session {
         options: SessionOptions,
         prompter: Arc<dyn Prompter>,
     ) -> Result<Self, Error> {
-        let config = Arc::new(client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
-            preferred: Preferred::default(),
-            ..Default::default()
-        });
+        let patience = Arc::new(Patience::new(prompter));
         let mut route: Vec<(String, Handle<Client>)> = Vec::new();
         for hop in options.jumps.iter().chain([&options.target]) {
             let address = format!("{}:{}", hop.host, hop.port);
+            let requested = KnownHosts::read(&options.known_hosts, &hop.host, hop.port)
+                .map_err(|e| Error::KnownHosts(e.to_string()))?
+                .prefer(&Preferred::DEFAULT.key);
+            let config = Arc::new(client::Config {
+                keepalive_interval: Some(KEEPALIVE_INTERVAL),
+                keepalive_max: KEEPALIVE_MAX,
+                preferred: Preferred {
+                    key: requested.clone().into(),
+                    ..Preferred::DEFAULT
+                },
+                ..Default::default()
+            });
             let client = Client {
                 host: hop.host.clone(),
                 port: hop.port,
                 known_hosts: options.known_hosts.clone(),
-                prompter: prompter.clone(),
+                requested,
+                prompter: patience.clone(),
             };
-            let mut handle = if let Some((jump, previous)) = route.last() {
+            let negotiated = if let Some((jump, previous)) = route.last() {
                 let channel = timeout(
                     CONNECT_TIMEOUT,
                     previous.channel_open_direct_tcpip(
@@ -143,12 +174,30 @@ impl Session {
                     address: address.clone(),
                     source: Box::new(source),
                 })?;
-                client::connect_stream(config.clone(), channel.into_stream(), client).await?
+                let stream = channel.into_stream();
+                patience
+                    .limit(
+                        CONNECT_TIMEOUT,
+                        client::connect_stream(config, stream, client),
+                    )
+                    .await
             } else {
                 let stream = dial(hop, &address).await?;
-                client::connect_stream(config.clone(), stream, client).await?
+                patience
+                    .limit(
+                        CONNECT_TIMEOUT,
+                        client::connect_stream(config, stream, client),
+                    )
+                    .await
             };
-            authenticate(&mut handle, hop, prompter.as_ref()).await?;
+            let mut handle = negotiated.ok_or_else(|| Error::Timeout(address.clone()))??;
+            patience
+                .limit(
+                    AUTH_TIMEOUT,
+                    authenticate(&mut handle, hop, patience.as_ref()),
+                )
+                .await
+                .ok_or_else(|| Error::Timeout(address.clone()))??;
             route.push((address, handle));
         }
         let mut handles: Vec<_> = route.into_iter().map(|(_, handle)| handle).collect();
@@ -156,6 +205,7 @@ impl Session {
         Ok(Self {
             handle: Arc::new(target),
             _jumps: handles,
+            tunnels: Mutex::default(),
         })
     }
 
@@ -179,8 +229,20 @@ impl Session {
         Ok(Shell { read, write })
     }
 
-    pub async fn tunnel(&self, host: String, port: u16) -> Result<Tunnel, Error> {
-        Tunnel::open(self.handle.clone(), host, port).await
+    /// Port local qui mène à `host:port`, vu du serveur. Échoue si rien n'y répond : ouvrir le
+    /// navigateur n'afficherait qu'une erreur sans rapport.
+    pub async fn reach(&self, host: String, port: u16) -> Result<u16, Error> {
+        // Verrou gardé jusqu'au bout : deux clics rapprochés partagent le même tunnel.
+        let mut tunnels = self.tunnels.lock().await;
+        tunnel::probe(&self.handle, &host, port).await?;
+        let target = (host, port);
+        if let Some(tunnel) = tunnels.get(&target) {
+            return Ok(tunnel.local_port);
+        }
+        let tunnel = Tunnel::open(self.handle.clone(), target.0.clone(), port).await?;
+        let local_port = tunnel.local_port;
+        tunnels.insert(target, tunnel);
+        Ok(local_port)
     }
 
     pub async fn disconnect(&self) {

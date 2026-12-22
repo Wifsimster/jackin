@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod journal;
 mod keys;
 mod library;
 mod sessions;
@@ -23,6 +24,7 @@ fn main() {
         .manage(sessions::Sessions::default())
         .manage(updates::Updates::default())
         .setup(|app| {
+            journal::start(app.handle());
             vault::init();
             app.manage(library::Library::open(app.handle()));
             updates::watch(app.handle().clone());
@@ -35,6 +37,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             diagnostics::interface_ready,
             diagnostics::measure,
+            journal::show_journal,
             keys::list_keys,
             keys::describe_key,
             keys::generate_key,
