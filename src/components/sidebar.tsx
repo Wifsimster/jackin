@@ -1,5 +1,6 @@
 import {
   ChevronRightIcon,
+  EllipsisIcon,
   FolderPlusIcon,
   ImportIcon,
   KeyRoundIcon,
@@ -31,6 +32,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { Input } from "@/components/ui/input"
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu"
 import type { Library, SavedFolder, SavedSession } from "@/lib/backend"
 import {
   accepts,
@@ -170,34 +172,56 @@ export function Sidebar(props: Props) {
             </Button>
           </div>
           {!first && found.folders.length === 0 && (
-            <p className="px-2 py-1 text-muted-foreground text-sm">
+            <div className="flex flex-col items-start gap-2 px-2 py-1 text-muted-foreground text-sm">
               {searching ? "Aucun résultat." : "Aucune session pour l'instant."}
-            </p>
+              {!searching && (
+                <Button
+                  className="max-w-full"
+                  onClick={props.onImport}
+                  size="xs"
+                  variant="outline"
+                >
+                  <ImportIcon />
+                  <span className="truncate">Importer depuis MobaXterm</span>
+                </Button>
+              )}
+            </div>
           )}
           <Tree {...props} folder={buildTree(found)} searching={searching} />
         </section>
       </div>
 
-      <div className="border-t p-2">
-        <Button
+      <div className="flex items-center gap-1 border-t p-2">
+        <button
           aria-current={props.showsKeys || undefined}
-          className="w-full justify-start aria-[current]:bg-primary/12"
+          className={`${row} pl-2 aria-[current]:bg-primary/12`}
           onClick={props.onKeys}
-          size="sm"
-          variant="ghost"
+          type="button"
         >
-          <KeyRoundIcon />
-          Clés SSH
-        </Button>
-        <Button
-          className="w-full justify-start"
-          onClick={props.onImport}
-          size="sm"
-          variant="ghost"
-        >
-          <ImportIcon />
-          Importer depuis MobaXterm
-        </Button>
+          <KeyRoundIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">Clés SSH</span>
+        </button>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label="Autres actions"
+                className="text-muted-foreground"
+                size="icon-sm"
+                title="Autres actions"
+                variant="ghost"
+              />
+            }
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end" side="top">
+            <MenuItem onClick={props.onImport}>
+              <ImportIcon />
+              Importer depuis MobaXterm
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </div>
     </nav>
   )

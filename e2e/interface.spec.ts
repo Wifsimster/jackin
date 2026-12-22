@@ -481,6 +481,27 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   expect(await page.evaluate(() => window.saved.length)).toBe(3)
 })
 
+test("l'import ne s'affiche que sans session, puis se range dans un menu", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  const button = page.getByRole("button", { name: "Importer depuis MobaXterm" })
+  await expect(button).toBeVisible()
+  await page.screenshot({ path: "test-results/sans-session.png" })
+  await page.getByLabel("Serveur").fill("demo-web")
+  await page.getByLabel("Utilisateur").fill("bob")
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
+  await expect(button).toBeHidden()
+
+  await page.getByRole("button", { name: "Autres actions" }).click()
+  const item = page.getByRole("menuitem", { name: "Importer depuis MobaXterm" })
+  await expect(item).toBeVisible()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/autres-actions.png" })
+  await item.click()
+  await expect(page.getByText(/^4 sessions importées/)).toBeVisible()
+})
+
 test("créer, renommer, déplacer et supprimer des dossiers", async ({
   page,
 }) => {
