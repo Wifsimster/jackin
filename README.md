@@ -40,7 +40,7 @@ JackIn s'adresse aux personnes qui interviennent chaque jour sur des serveurs de
 
 Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « Se connecter » l'enregistre au passage.
 
-Vous venez de MobaXterm ? Le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion.
+Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Ensuite, il se range dans le menu « … », en bas de la barre latérale. Les mots de passe n'en font pas partie : JackIn les demande à la connexion.
 
 ![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)
 
