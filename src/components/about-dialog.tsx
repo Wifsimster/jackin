@@ -16,6 +16,7 @@ import {
   showJournal,
   writeClipboard,
 } from "@/lib/backend"
+import { rate } from "@/lib/monitor"
 import { peakThroughput } from "@/lib/throughput"
 
 const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} Mo`
@@ -46,10 +47,7 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
           `Mémoire, avec WebView2 (${measures.processes} processus)`,
           megabytes(measures.totalBytes),
         ],
-        [
-          "Débit maximal affiché",
-          peak ? `${(peak / 1e6).toFixed(1)} Mo/s` : "pas encore mesuré",
-        ],
+        ["Débit maximal affiché", peak ? rate(peak) : "pas encore mesuré"],
       ]
     : []
 
@@ -78,7 +76,8 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
 
   return (
     <Dialog onOpenChange={(open) => !open && props.onClose()} open={props.open}>
-      <DialogPopup closeProps={{ "aria-label": "Fermer" }}>
+      {/* Les trois boutons du bas ne tiennent pas dans la largeur habituelle. */}
+      <DialogPopup className="max-w-xl" closeProps={{ "aria-label": "Fermer" }}>
         <DialogHeader>
           <DialogTitle>JackIn {measures?.version}</DialogTitle>
           <DialogDescription>

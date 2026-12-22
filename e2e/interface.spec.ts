@@ -1554,6 +1554,55 @@ test("le journal s'ouvre depuis À propos", async ({ page }) => {
     .toBe(true)
 })
 
+test("À propos tient dans son cadre et écrit le débit en français", async ({
+  page,
+}) => {
+  await connect(page)
+  // Le débit se mesure sur un flux continu, d'au moins 250 ms.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) {
+      window.output("a".repeat(2_000))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  })
+  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByText(/^\d+(,\d+)?\sKo\/s$/)).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/a-propos.png" })
+
+  const table = await dialog.locator("dl").boundingBox()
+  const journal = await dialog
+    .getByRole("button", { name: "Ouvrir le journal" })
+    .boundingBox()
+  expect(journal?.x).toBeGreaterThanOrEqual(table?.x ?? Number.NaN)
+})
+
+test("dans une fenêtre étroite, la barre d'état reste sur une ligne", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 480 })
+  await connect(page)
+  await page.evaluate(() => {
+    window.fire("update-ready", "0.6.0")
+    window.emit({ type: "closed", status: 130 })
+  })
+  const bar = page.getByRole("contentinfo")
+  await expect(bar.getByRole("button", { name: /^Installer/ })).toBeVisible()
+  await page.screenshot({ path: "test-results/barre-etroite.png" })
+  const message = bar.getByText("Session terminée (code 130)")
+  // Une ligne de `text-xs` fait 16 px.
+  expect((await message.boundingBox())?.height).toBeLessThan(20)
+  await expect(bar.getByLabel("À propos et mesures")).toBeInViewport({
+    ratio: 1,
+  })
+  // L'adresse n'y tient plus : entière dans la barre de titre, plutôt qu'une lettre ici.
+  await expect(bar.getByText("bob@demo-web:2222")).toBeHidden()
+  await expect(
+    page.getByRole("banner").getByText("bob@demo-web:2222"),
+  ).toBeVisible()
+})
+
 test("sans effets d'animation dans Windows, rien ne se joue", async ({
   page,
 }) => {
