@@ -1,7 +1,9 @@
 {
   [ -r /proc/stat ] && [ -r /proc/meminfo ] || exit 1
   export LC_ALL=C
-  read -r host </proc/sys/kernel/hostname && echo "@host $host"
+  # Absent du sh de Git pour Windows.
+  { read -r host </proc/sys/kernel/hostname || host=$(uname -n); } 2>/dev/null
+  echo "@host $host"
   (. /etc/os-release && echo "@os $PRETTY_NAME") 2>/dev/null
   echo "@cores $(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"
   echo "@ready"

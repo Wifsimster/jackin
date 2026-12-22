@@ -163,7 +163,7 @@ function Items(props: {
   const used = memory.total ? memory.used / memory.total : 0
   return (
     <>
-      {shown("host") && (
+      {shown("host") && last.host && (
         <Metric
           details={
             <Rows

@@ -36,6 +36,8 @@ try {
   // Windows n'a pas de /proc : la barre doit mesurer ou disparaître, jamais rester en attente.
   await page.getByText("Mesures en attente…").waitFor({ state: "hidden" })
   const bar = page.getByRole("region", { name: "Moniteur" })
+  if (await bar.isVisible())
+    assert.notEqual(await bar.getByRole("group", { name: "Hôte" }).innerText(), "")
   console.log("Moniteur :", (await bar.isVisible()) ? await bar.innerText() : "absent")
   await shot("2-terminal")
 

@@ -64,7 +64,7 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - Une ligne d'essai part avant le script : un compte limité à un menu ou un équipement réseau ne le reçoit jamais.
 - Réseau : l'interface de la route par défaut, pour ne pas compter deux fois les conteneurs et les VPN.
 - Seuils à 80 % (orange) et 90 % (rouge). Éléments affichés : réglables dans la barre. Seuils, intervalle et ordre : étape 6.
-- Linux en V1. Ailleurs, ou si le serveur refuse le canal, la barre se masque sans gêner le terminal.
+- Linux en V1. Un serveur Windows où Git fournit `sh` donne une partie des mesures. Ailleurs, ou si le serveur refuse le canal, la barre se masque sans gêner le terminal.
 
 ## Architecture
 - Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.
