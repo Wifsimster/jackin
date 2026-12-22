@@ -1,0 +1,192 @@
+/*
+ * Animation de lancement : la fiche jack du logo se branche, et la fenêtre s'ouvre.
+ * Couleurs du logo, en dur : cette feuille s'applique avant le thème.
+ * Les états de repos sont ceux de la fin de la première partie, le logo complet.
+ */
+#splash {
+  --unit: 0.4px;
+  /* La prise n'est pas au milieu : c'est l'ensemble logo et nom qui est centré. */
+  --socket: calc(50% - 82px);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  /* L'interface dessous répond déjà. */
+  pointer-events: none;
+}
+
+.splash-side {
+  position: absolute;
+  inset-block: 0;
+  overflow: hidden;
+  background: #0a0d0b;
+}
+.splash-side:first-child {
+  left: 0;
+  width: var(--socket);
+}
+.splash-side:last-child {
+  left: var(--socket);
+  right: 0;
+}
+
+.splash-side svg {
+  position: absolute;
+  top: calc(50% - 131 * var(--unit));
+  height: calc(262 * var(--unit));
+  fill: #3dfc8a;
+}
+.splash-side:first-child svg {
+  right: 0;
+}
+.splash-side:last-child svg {
+  left: 0;
+  overflow: visible;
+}
+
+/* Le bord de chaque battant : ensemble, la ligne qui s'allume au contact. */
+.splash-side::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: #3dfc8a;
+  transform: scaleY(0);
+  transform-origin: 50% calc(50% + 93 * var(--unit));
+}
+.splash-side:first-child::after {
+  right: 0;
+}
+.splash-side:last-child::after {
+  left: 0;
+}
+
+.splash-prompt {
+  fill: none;
+  stroke: #3dfc8a;
+  stroke-width: 46;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: splash-draw 280ms cubic-bezier(0.3, 0, 0.2, 1) backwards;
+}
+.splash-plug > * {
+  animation: splash-slide 200ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.splash-plug > :nth-child(1) {
+  animation-delay: 140ms;
+}
+.splash-plug > :nth-child(2) {
+  animation-delay: 180ms;
+}
+.splash-plug > :nth-child(3) {
+  animation-delay: 220ms;
+}
+.splash-plug > :nth-child(4) {
+  animation-delay: 260ms;
+}
+.splash-name {
+  fill: #f5f5f5;
+}
+.splash-name > * {
+  opacity: 0.28;
+  animation: splash-appear 300ms 100ms ease-out backwards;
+}
+.splash-spark {
+  opacity: 0;
+  transform-origin: 0 354px;
+}
+
+/* Deuxième partie, une fois l'interface prête. Contact à 240 ms. */
+#splash[data-open] .splash-plug {
+  animation: splash-plug 240ms both;
+}
+#splash[data-open] .splash-side::after {
+  animation: splash-line 180ms 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+#splash[data-open] .splash-spark {
+  animation: splash-spark 300ms 240ms ease-out both;
+}
+#splash[data-open] .splash-name > * {
+  animation: splash-light 90ms 250ms linear forwards;
+}
+#splash[data-open] .splash-name > :nth-child(2) {
+  animation-delay: 275ms;
+}
+#splash[data-open] .splash-name > :nth-child(3) {
+  animation-delay: 300ms;
+}
+#splash[data-open] .splash-name > :nth-child(4) {
+  animation-delay: 325ms;
+}
+#splash[data-open] .splash-name > :nth-child(5) {
+  animation-delay: 350ms;
+}
+#splash[data-open] .splash-name > :nth-child(6) {
+  animation-delay: 375ms;
+}
+#splash[data-open] .splash-side {
+  animation: splash-open-left 380ms 480ms cubic-bezier(0.65, 0, 0.15, 1) both;
+}
+#splash[data-open] .splash-side:last-child {
+  animation-name: splash-open-right;
+}
+
+@keyframes splash-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes splash-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-34px);
+  }
+}
+@keyframes splash-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes splash-plug {
+  40% {
+    transform: translateX(-16px);
+    animation-timing-function: cubic-bezier(0.7, 0, 1, 0.6);
+  }
+  to {
+    transform: translateX(154px);
+  }
+}
+@keyframes splash-line {
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes splash-spark {
+  from {
+    opacity: 0.5;
+    transform: scale(0.2);
+  }
+}
+@keyframes splash-light {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes splash-open-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes splash-open-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Effets d'animation désactivés dans Windows : pas d'animation du tout. */
+@media (prefers-reduced-motion: reduce) {
+  #splash {
+    display: none;
+  }
+}

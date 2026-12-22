@@ -5,6 +5,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:4173",
     viewport: { width: 1200, height: 760 },
+    // Sans l'animation de lancement, qui a son propre test.
+    reducedMotion: "reduce",
     launchOptions: { executablePath: process.env.CHROMIUM },
   },
   webServer: {

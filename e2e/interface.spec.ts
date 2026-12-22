@@ -720,3 +720,55 @@ test("le volume affiché est accusé, la session se ferme", async ({ page }) => 
     )
     .toBe(2)
 })
+
+test("sans effets d'animation dans Windows, rien ne se joue", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  await expect(page.getByLabel("Serveur")).toBeFocused()
+  await expect(page.locator("#splash")).not.toBeAttached()
+})
+
+test.describe("animation de lancement", () => {
+  test.use({ reducedMotion: "no-preference" })
+
+  test("elle s'ouvre sur l'interface et disparaît", async ({ page }) => {
+    // Relevé dans la page : sur une machine lente, tout peut être joué avant le premier contrôle.
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        const splash = document.getElementById("splash")
+        if (splash?.dataset.open === undefined) return
+        observer.disconnect()
+        document.documentElement.dataset.opened = String(
+          document.querySelector("form") !== null,
+        )
+      }).observe(document, { attributes: true, subtree: true })
+    })
+    await fakeBackend(page)
+    await expect(page.locator("#splash")).not.toBeAttached()
+    await expect(page.locator("html")).toHaveAttribute("data-opened", "true")
+    await expect(page.getByLabel("Serveur")).toBeFocused()
+  })
+
+  test("elle ne fait attendre ni le clavier ni la souris", async ({ page }) => {
+    // Ralentie à l'extrême : seul un geste peut l'écarter.
+    await page.route("**/*.css", async (route) => {
+      const response = await route.fetch()
+      const body = `${await response.text()}
+        #splash * { animation-duration: 10min !important }`
+      await route.fulfill({ response, body })
+    })
+    await fakeBackend(page)
+    const splash = page.locator("#splash")
+    await expect(splash).toBeVisible()
+    await page.keyboard.type("demo")
+    await expect(splash).not.toBeAttached()
+    await expect(page.getByLabel("Serveur")).toHaveValue("demo")
+
+    await page.reload()
+    await expect(splash).toBeVisible()
+    await page.getByRole("button", { name: "Barre latérale" }).click()
+    await expect(splash).not.toBeAttached()
+    await expect(page.getByRole("navigation")).toBeHidden()
+  })
+})
