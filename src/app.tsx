@@ -357,7 +357,10 @@ export function App() {
     sidebar: () => setSidebar(!sidebar),
   }
   useShortcuts(
-    () => palette || !document.querySelector("[role=dialog], [role=menu]"),
+    // `data-open` : un dialogue qui finit de se fermer a déjà rendu le clavier.
+    () =>
+      palette ||
+      !document.querySelector(":is([role=dialog], [role=menu])[data-open]"),
     (shortcut) => {
       setPalette(false)
       if (typeof shortcut === "string") return shortcuts[shortcut]()

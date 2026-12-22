@@ -617,8 +617,9 @@ test("Ctrl+K ouvre une session ou lance une action sans la souris", async ({
     await page.keyboard.press("Control+k")
     await search.fill(query)
     await page.keyboard.press("Enter")
-    await expect(page.getByRole("dialog", { name: title })).toBeVisible()
-    // Un dialogue ouvert garde le clavier.
+    // Un dialogue prend le clavier juste après son affichage, puis le garde.
+    const dialog = page.getByRole("dialog", { name: title })
+    await expect(dialog.locator(":focus")).toBeVisible()
     await page.keyboard.press("Control+k")
     await expect(palette).toBeHidden()
     await page.keyboard.press("Escape")
@@ -641,6 +642,44 @@ test("Ctrl+K ouvre une session ou lance une action sans la souris", async ({
   await page.keyboard.press("Control+Shift+T")
   await expect(palette).toBeHidden()
   await expect(page.getByLabel("Serveur")).toBeFocused()
+  // Le serveur n'a reçu que ce qui lui était destiné.
+  expect(await sent(page)).toBe("ls")
+})
+
+test("un dialogue qui finit de se fermer ne retient plus les raccourcis", async ({
+  page,
+}) => {
+  await openTwo(page)
+  const palette = page.getByRole("dialog", { name: "Aller à…" })
+  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  const about = page.getByRole("dialog", { name: /^JackIn/ })
+  await expect(about.locator(":focus")).toBeVisible()
+  // D'un seul tenant : une fermeture dure 200 ms, le test pourrait la manquer.
+  const closing = await page.evaluate(async () => {
+    const press = (init: KeyboardEventInit) =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        }),
+      )
+    press({ key: "Escape", code: "Escape" })
+    await new Promise((resolve) => setTimeout(resolve))
+    const closing = document.querySelectorAll("[role=dialog]").length
+    press({ key: "k", code: "KeyK", ctrlKey: true, keyCode: 75 })
+    return closing
+  })
+  expect(closing).toBe(1)
+  await expect(palette).toBeVisible()
+  await expect(page.getByLabel("Session ou action")).toBeFocused()
+  // La fin de la fermeture ne reprend pas le clavier à la palette.
+  await expect(page.getByRole("dialog")).toHaveCount(1)
+  await page.keyboard.type("web2")
+  await page.keyboard.press("Enter")
+  await expect(shown(page)).toHaveText("web2")
+  await expect(terminalInput(page)).toBeFocused()
+  expect(await sent(page)).toBe("")
 })
 
 test("passer d'une session à l'autre au clavier", async ({ page }) => {
