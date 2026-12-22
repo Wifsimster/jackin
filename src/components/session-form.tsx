@@ -9,6 +9,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
+import { IconPicker } from "@/components/item-icon"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -23,7 +24,13 @@ import {
   pickKey,
   type SavedSession,
 } from "@/lib/backend"
-import { type Draft, fromDraft, type HopDraft, toDraft } from "@/lib/sessions"
+import {
+  type Draft,
+  fromDraft,
+  type HopDraft,
+  joinFolder,
+  toDraft,
+} from "@/lib/sessions"
 
 const KINDS = [
   ["key", "Clé", KeyRoundIcon],
@@ -33,7 +40,7 @@ const KINDS = [
 
 export function SessionForm(props: {
   session: SavedSession
-  folders: string[]
+  folders: string[][]
   onSubmit: (session: SavedSession, connect: boolean) => Promise<void>
 }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(props.session))
@@ -69,7 +76,7 @@ export function SessionForm(props: {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const { submitter } = event.nativeEvent as SubmitEvent
-    const result = fromDraft(draft)
+    const result = fromDraft(draft, props.session, props.folders)
     if (typeof result === "string") return setError(result)
     setError(null)
     const connect = submitter?.getAttribute("value") !== "save"
@@ -154,16 +161,23 @@ export function SessionForm(props: {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field>
-            <FieldLabel>Nom</FieldLabel>
-            <Input
-              autoComplete="off"
-              name="name"
-              onChange={(e) => set({ name: e.target.value })}
-              placeholder="Facultatif"
-              value={draft.name}
+          <div className="flex items-end gap-2">
+            <IconPicker
+              icon={draft.icon}
+              kind="server"
+              onChange={(icon) => set({ icon })}
             />
-          </Field>
+            <Field className="flex-1">
+              <FieldLabel>Nom</FieldLabel>
+              <Input
+                autoComplete="off"
+                name="name"
+                onChange={(e) => set({ name: e.target.value })}
+                placeholder="Facultatif"
+                value={draft.name}
+              />
+            </Field>
+          </div>
           <Field>
             <FieldLabel>Dossier</FieldLabel>
             <Input
@@ -172,10 +186,10 @@ export function SessionForm(props: {
               name="folder"
               onChange={(e) => set({ folder: e.target.value })}
               placeholder="Prod / Web"
-              value={draft.folder}
+              value={draft.folder ?? joinFolder(props.session.folder)}
             />
             <datalist id="folders">
-              {props.folders.map((folder) => (
+              {[...new Set(props.folders.map(joinFolder))].map((folder) => (
                 <option key={folder} value={folder} />
               ))}
             </datalist>

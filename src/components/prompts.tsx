@@ -114,6 +114,8 @@ export type Question = {
   description: string
   action: string
   onAccept: () => void
+  /** Réponse moins radicale, entre annuler et accepter. */
+  alternative?: { action: string; onAccept: () => void }
 }
 
 export function ConfirmDialog(props: {
@@ -122,7 +124,11 @@ export function ConfirmDialog(props: {
 }) {
   const cancel = useRef<HTMLButtonElement>(null)
   if (!props.question) return null
-  const { title, description, action, onAccept } = props.question
+  const { title, description, action, onAccept, alternative } = props.question
+  const accept = (run: () => void) => () => {
+    props.onClose()
+    run()
+  }
   return (
     <Dialog onOpenChange={(open) => !open && props.onClose()} open>
       <DialogPopup initialFocus={cancel} showCloseButton={false}>
@@ -134,13 +140,12 @@ export function ConfirmDialog(props: {
           <Button onClick={props.onClose} ref={cancel} variant="ghost">
             Annuler
           </Button>
-          <Button
-            onClick={() => {
-              props.onClose()
-              onAccept()
-            }}
-            variant="destructive"
-          >
+          {alternative && (
+            <Button onClick={accept(alternative.onAccept)} variant="outline">
+              {alternative.action}
+            </Button>
+          )}
+          <Button onClick={accept(onAccept)} variant="destructive">
             {action}
           </Button>
         </DialogFooter>

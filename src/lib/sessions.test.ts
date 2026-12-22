@@ -3,10 +3,12 @@ import type { SavedSession } from "./backend"
 import {
   address,
   buildTree,
+  type Draft,
   emptySession,
-  filterSessions,
+  filterLibrary,
   folderKeys,
   fromDraft,
+  rebaseKeys,
   toDraft,
 } from "./sessions"
 
@@ -25,13 +27,19 @@ const session = (
   ...more,
 })
 
+const folder = (...path: string[]) => ({ path, icon: path.join("-") })
+
 test("l'arbre suit les dossiers et trie les nombres", () => {
-  const tree = buildTree([
-    session("web10", ["Prod"]),
-    session("web2", ["Prod"]),
-    session("db", ["Prod", "Données"]),
-    session("seul"),
-  ])
+  const tree = buildTree({
+    folders: [folder("Prod", "Données"), folder("Prod"), folder("Vide")],
+    sessions: [
+      session("web10", ["Prod"]),
+      session("web2", ["Prod"]),
+      session("db", ["Prod", "Données"]),
+      session("seul"),
+    ],
+  })
+  expect(tree.folders.map((f) => f.icon)).toEqual(["Prod", "Vide"])
   expect(tree.sessions.map((s) => s.name)).toEqual(["seul"])
   const [prod] = tree.folders
   expect(prod?.sessions.map((s) => s.name)).toEqual(["web2", "web10"])
@@ -42,14 +50,40 @@ test("l'arbre suit les dossiers et trie les nombres", () => {
 })
 
 test("la recherche ignore accents, casse et ordre des mots", () => {
-  const all = [session("db", ["Prod", "Données"]), session("web", ["Test"])]
-  expect(filterSessions(all, "donnees DB")).toEqual([all[0]])
-  expect(filterSessions(all, "bob@web")).toEqual([all[1]])
-  expect(filterSessions(all, " ")).toEqual(all)
+  const sessions = [
+    session("db", ["Prod", "Données"]),
+    session("web", ["Test"]),
+  ]
+  const [prod, data, vide] = [
+    folder("Prod"),
+    folder("Prod", "Données"),
+    folder("Prod", "Vide"),
+  ]
+  const all = { sessions, folders: [prod, data, vide, folder("Test")] }
+  expect(filterLibrary(all, "donnees DB")).toEqual({
+    sessions: [sessions[0]],
+    folders: [prod, data],
+  })
+  expect(filterLibrary(all, "bob@web").sessions).toEqual([sessions[1]])
+  expect(filterLibrary(all, "vide")).toEqual({
+    sessions: [],
+    folders: [prod, vide],
+  })
+  expect(filterLibrary(all, " ")).toEqual(all)
+})
+
+test("un dossier déplacé reste déplié, avec ses sous-dossiers", () => {
+  const folders = [folder("Prod"), folder("Prod", "Web"), folder("Production")]
+  const open = [...folderKeys(["Prod", "Web"]), ...folderKeys(["Production"])]
+  expect(rebaseKeys(open, folders, ["Prod"], ["Client", "Prod"])).toEqual([
+    ...folderKeys(["Client", "Prod", "Web"]).slice(1),
+    ...folderKeys(["Production"]),
+  ])
 })
 
 test("une session modifiée sans changement reste identique", () => {
   const original = session("a", ["Client A/B", "Prod"], {
+    icon: "database",
     host: "fe80::1",
     port: 2222,
     auth: { kind: "key", path: "C:\\cles\\a.ppk" },
@@ -58,21 +92,39 @@ test("une session modifiée sans changement reste identique", () => {
       { host: "::1", port: 2200, user: "y", auth: { kind: "agent" } },
     ],
   })
-  expect(fromDraft(toDraft(original))).toEqual(original)
+  expect(fromDraft(toDraft(original), original)).toEqual(original)
+})
+
+test("un dossier renommé pendant la saisie n'est pas recréé", () => {
+  const draft = toDraft(session("a", ["Prod"]))
+  const renamed = session("a", ["Production"])
+  expect(fromDraft(draft, renamed)).toEqual(renamed)
+})
+
+test("un dossier connu garde son « / », un nouveau s'en sert pour séparer", () => {
+  const original = session("a")
+  const read = (folder: string) => {
+    const draft = { ...toDraft(original), folder }
+    return fromDraft(draft, original, [["Client A/B", "Prod"]])
+  }
+  expect(read("Client A/B / Prod")).toMatchObject({
+    folder: ["Client A/B", "Prod"],
+  })
+  expect(read("A / B/")).toMatchObject({ folder: ["A", "B"] })
+  expect(read("")).toMatchObject({ folder: [] })
 })
 
 test("le formulaire signale ce qui manque", () => {
-  const draft = toDraft(session("a"))
-  expect(fromDraft({ ...draft, address: "" })).toBe("Adresse invalide")
-  expect(fromDraft({ ...draft, port: "x" })).toBe("Port invalide")
-  expect(fromDraft({ ...draft, user: " " })).toBe("Il manque l'utilisateur")
-  expect(fromDraft({ ...draft, kind: "key" })).toBe("Choisis une clé privée")
+  const original = session("a")
+  const read = (change: Partial<Draft>) =>
+    fromDraft({ ...toDraft(original), ...change }, original)
+  expect(read({ address: "" })).toBe("Adresse invalide")
+  expect(read({ port: "x" })).toBe("Port invalide")
+  expect(read({ user: " " })).toBe("Il manque l'utilisateur")
+  expect(read({ kind: "key" })).toBe("Choisis une clé privée")
   const jump = { address: "bastion", kind: "password", keyPath: "" } as const
-  expect(fromDraft({ ...draft, jumps: [jump] })).toMatchObject({
+  expect(read({ jumps: [jump] })).toMatchObject({
     jumps: [{ host: "bastion", port: 22, user: "bob" }],
-  })
-  expect(fromDraft({ ...draft, folder: "A / B/" })).toMatchObject({
-    folder: ["A", "B"],
   })
 })
 

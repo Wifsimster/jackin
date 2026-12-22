@@ -1,7 +1,13 @@
-import type { Auth, Hop, SavedSession } from "@/lib/backend"
+import type {
+  Auth,
+  Hop,
+  Library,
+  SavedFolder,
+  SavedSession,
+} from "@/lib/backend"
 import { parseAddress, validPort } from "@/lib/target"
 
-export type Folder = {
+export type Folder = SavedFolder & {
   name: string
   /** Chemin complet, unique, pour retenir les dossiers ouverts. */
   key: string
@@ -22,32 +28,58 @@ const compare = new Intl.Collator("fr", { numeric: true, sensitivity: "base" })
 const plain = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 
+/** Un dossier est dans lui-même. */
+export const isInside = (path: string[], folder: string[]) =>
+  folder.every((name, index) => path[index] === name)
+
+/** Nouveau chemin de ce qui se trouvait dans `from`, une fois `from` devenu `to`. */
+export const rebase = (path: string[], from: string[], to: string[]) =>
+  isInside(path, from) ? [...to, ...path.slice(from.length)] : path
+
 /** Chaque mot doit se trouver dans le nom, l'adresse ou le dossier. */
-export function filterSessions(sessions: SavedSession[], query: string) {
+export function filterLibrary(library: Library, query: string): Library {
   const words = plain(query).split(/\s+/).filter(Boolean)
-  return sessions.filter((session) => {
-    const text = plain(
-      [session.name, address(session), ...session.folder].join(" "),
-    )
+  const matches = (texts: string[]) => {
+    const text = plain(texts.join(" "))
     return words.every((word) => text.includes(word))
-  })
+  }
+  const sessions = library.sessions.filter((session) =>
+    matches([session.name, address(session), ...session.folder]),
+  )
+  const shown = [
+    ...sessions.map((session) => session.folder),
+    ...library.folders.map((f) => f.path).filter(matches),
+  ]
+  const folders = library.folders.filter((folder) =>
+    shown.some((path) => isInside(path, folder.path)),
+  )
+  return { folders, sessions }
 }
 
-export function buildTree(sessions: SavedSession[]): Folder {
-  const root: Folder = { name: "", key: "", folders: [], sessions: [] }
-  for (const session of sessions) {
+export function buildTree({ folders, sessions }: Library): Folder {
+  const node = (path: string[]): Folder => ({
+    name: path.at(-1) ?? "",
+    key: folderKey(path),
+    path,
+    icon: "",
+    folders: [],
+    sessions: [],
+  })
+  const root = node([])
+  const at = (path: string[]) => {
     let folder = root
-    for (const name of session.folder) {
+    for (const [index, name] of path.entries()) {
       let child = folder.folders.find((f) => f.name === name)
       if (!child) {
-        const key = JSON.stringify([folder.key, name])
-        child = { name, key, folders: [], sessions: [] }
+        child = node(path.slice(0, index + 1))
         folder.folders.push(child)
       }
       folder = child
     }
-    folder.sessions.push(session)
+    return folder
   }
+  for (const { path, icon } of folders) at(path).icon = icon
+  for (const session of sessions) at(session.folder).sessions.push(session)
   const sort = (folder: Folder) => {
     folder.folders.sort((a, b) => compare(a.name, b.name))
     folder.sessions.sort((a, b) => compare(displayName(a), displayName(b)))
@@ -63,30 +95,50 @@ export const folderKeys = (folder: string[]) => {
     keys.push(JSON.stringify([keys.at(-1) ?? "", name]))
   return keys
 }
+const folderKey = (folder: string[]) => folderKeys(folder).at(-1) ?? ""
+
+/** Un dossier déplié le reste quand il est renommé ou déplacé. */
+export function rebaseKeys(
+  keys: string[],
+  folders: SavedFolder[],
+  from: string[],
+  to: string[],
+) {
+  const moved = new Map(
+    folders.map(({ path }) => [
+      folderKey(path),
+      folderKey(rebase(path, from, to)),
+    ]),
+  )
+  return [...new Set(keys.map((key) => moved.get(key) ?? key))]
+}
+
+export const joinFolder = (folder: string[]) => folder.join(" / ")
+
+export const sortFolders = (folders: SavedFolder[]) =>
+  folders
+    .map((folder) => folder.path)
+    .sort((a, b) => compare(joinFolder(a), joinFolder(b)))
 
 export type HopDraft = { address: string; kind: Auth["kind"]; keyPath: string }
 
 export type Draft = HopDraft & {
-  id: string
   name: string
-  folder: string
+  icon: string
+  /** `null` tant qu'il n'est pas modifié : le dossier peut être renommé pendant la saisie. */
+  folder: string | null
   port: string
   user: string
   jumps: HopDraft[]
-  /** Dossier d'origine : un nom importé peut lui-même contenir « / ». */
-  original: string[]
 }
-
-const joinFolder = (folder: string[]) => folder.join(" / ")
 
 const keyPath = (auth: Auth) => (auth.kind === "key" ? auth.path : "")
 
 export function toDraft(session: SavedSession): Draft {
   return {
-    id: session.id,
     name: session.name,
-    folder: joinFolder(session.folder),
-    original: session.folder,
+    icon: session.icon,
+    folder: null,
     address: session.host,
     port: String(session.port),
     user: session.user,
@@ -103,6 +155,7 @@ export function toDraft(session: SavedSession): Draft {
 export const emptySession: SavedSession = {
   id: "",
   name: "",
+  icon: "",
   folder: [],
   host: "",
   port: 22,
@@ -112,7 +165,11 @@ export const emptySession: SavedSession = {
 }
 
 /** Retourne le premier problème à corriger, sous forme de texte. */
-export function fromDraft(draft: Draft): SavedSession | string {
+export function fromDraft(
+  draft: Draft,
+  session: SavedSession,
+  folders: string[][] = [],
+): SavedSession | string {
   const target = parseAddress(draft.address)
   if (!target) return "Adresse invalide"
   const port = target.port ?? Number(draft.port)
@@ -136,17 +193,14 @@ export function fromDraft(draft: Draft): SavedSession | string {
       auth: jumpAuth,
     })
   }
-  const folder =
-    draft.folder === joinFolder(draft.original)
-      ? draft.original
-      : draft.folder
-          .split("/")
-          .map((part) => part.trim())
-          .filter(Boolean)
   return {
-    id: draft.id,
+    id: session.id,
     name: draft.name.trim(),
-    folder,
+    icon: draft.icon,
+    folder:
+      draft.folder === null
+        ? session.folder
+        : readFolder(draft.folder, folders),
     host: target.host,
     port,
     user,
@@ -154,6 +208,14 @@ export function fromDraft(draft: Draft): SavedSession | string {
     jumps,
   }
 }
+
+/** Un nom de dossier peut lui-même contenir « / » : les dossiers connus passent d'abord. */
+const readFolder = (text: string, folders: string[][]) =>
+  folders.find((path) => joinFolder(path) === text) ??
+  text
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean)
 
 function readAuth({ kind, keyPath }: HopDraft): Auth | null {
   if (kind !== "key") return { kind }

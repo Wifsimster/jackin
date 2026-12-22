@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use jackin_core::Secret;
-use jackin_store::{Auth, SavedSession, Store, parse_mobaxterm};
+use jackin_store::{Auth, Folder, SavedSession, Store, parse_mobaxterm};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -55,9 +55,20 @@ impl Library {
     }
 }
 
+#[derive(Serialize)]
+pub struct Content {
+    folders: Vec<Folder>,
+    sessions: Vec<SavedSession>,
+}
+
 #[tauri::command]
-pub fn list_sessions(library: State<'_, Library>) -> Result<Vec<SavedSession>, String> {
-    library.with(|store| Ok(store.sessions().to_vec()))
+pub fn read_library(library: State<'_, Library>) -> Result<Content, String> {
+    library.with(|store| {
+        Ok(Content {
+            folders: store.folders().to_vec(),
+            sessions: store.sessions().to_vec(),
+        })
+    })
 }
 
 #[tauri::command]
@@ -70,18 +81,44 @@ pub fn save_session(
 
 #[tauri::command]
 pub fn delete_session(library: State<'_, Library>, id: String) -> Result<(), String> {
-    let (removed, kept) = library.with(|store| {
+    library.with(|store| {
         let removed = store.delete(&id)?;
-        Ok((removed, store.sessions().to_vec()))
-    })?;
-    // Les secrets partent avec la dernière session qui s'en sert.
+        forget_unused(removed.as_slice(), store.sessions());
+        Ok(())
+    })
+}
+
+/// `from` est l'emplacement actuel du dossier, absent pour une création.
+#[tauri::command]
+pub fn save_folder(
+    library: State<'_, Library>,
+    from: Option<Vec<String>>,
+    folder: Folder,
+) -> Result<(), String> {
+    library.with(|store| store.save_folder(from.as_deref(), folder))
+}
+
+#[tauri::command]
+pub fn delete_folder(
+    library: State<'_, Library>,
+    path: Vec<String>,
+    keep_content: bool,
+) -> Result<(), String> {
+    library.with(|store| {
+        let removed = store.delete_folder(&path, keep_content)?;
+        forget_unused(&removed, store.sessions());
+        Ok(())
+    })
+}
+
+/// Les secrets partent avec la dernière session qui s'en sert.
+fn forget_unused(removed: &[SavedSession], kept: &[SavedSession]) {
     let used: Vec<Secret> = kept.iter().flat_map(secrets).collect();
     for secret in removed.iter().flat_map(secrets) {
         if !used.contains(&secret) {
             vault::forget(&secret);
         }
     }
-    Ok(())
 }
 
 fn secrets(session: &SavedSession) -> impl Iterator<Item = Secret> {
