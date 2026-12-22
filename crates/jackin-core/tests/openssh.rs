@@ -12,8 +12,8 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, Error, Hop, HostKeyQuestion, Input, Prompter, Questions, Secret,
-    Session, SessionOptions,
+    Auth, BoxFuture, Credits, Error, Hop, HostKeyQuestion, Input, NewKey, Prompter, Questions,
+    Secret, Session, SessionOptions, generate_key,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -80,8 +80,9 @@ impl Sshd {
             path("config"),
             format!(
                 "Port {port}\nListenAddress 127.0.0.1\nHostKey {root}/host\nPidFile none\n\
-                 AuthorizedKeysFile {root}/authorized_keys\nStrictModes no\n\
-                 PasswordAuthentication no\nAllowTcpForwarding yes\n{extra}"
+                 AuthorizedKeysFile {root}/authorized_keys {root}/.ssh/authorized_keys\n\
+                 StrictModes no\nPasswordAuthentication no\nAllowTcpForwarding yes\n\
+                 SetEnv HOME={root}\n{extra}"
             ),
         )
         .unwrap();
@@ -271,12 +272,17 @@ async fn ctrl_c_works_while_the_interface_is_saturated() {
     let terminal = open(&session, false).await;
     terminal.send("exec sh\n");
     terminal.send("yes 0123456789012345678901234567890123456789; echo fini-$((1+1))\n");
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    // L'interface n'a rien accusé : la mémoire doit rester bornée.
-    let stalled = terminal.received.load(Ordering::SeqCst);
-    assert!(stalled < 2 * 1024 * 1024, "{stalled} octets sans accusé");
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(stalled, terminal.received.load(Ordering::SeqCst));
+    // L'interface n'a rien accusé : le flux doit s'arrêter, et la mémoire rester bornée.
+    let mut stalled = 0;
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let received = terminal.received.load(Ordering::SeqCst);
+        assert!(received < 2 * 1024 * 1024, "{received} octets sans accusé");
+        if received == stalled && received > 0 {
+            break;
+        }
+        stalled = received;
+    }
 
     // Interface lente (~20 Mo/s) : Ctrl+C doit interrompre rapidement.
     terminal.send("\x03");
@@ -398,6 +404,80 @@ async fn a_restricted_account_has_no_monitor() {
         .monitor(watched, |_| panic!("aucune mesure attendue"))
         .await
         .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_key_is_authorized_once_and_opens_the_session() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    // Le serveur de test tourne sous le compte de la machine : ne jamais toucher à son vrai .ssh.
+    let terminal = open(&session, true).await;
+    terminal.send("exec sh\n");
+    terminal.send("echo dossier-$HOME-fin\n");
+    let home = format!("dossier-{}-fin", server.dir.path().display());
+    terminal.wait_for(&home).await;
+
+    let key = generate_key(
+        server.dir.path(),
+        "neuve",
+        NewKey::Ed25519,
+        "c'est \"moi\" $(id)",
+        None,
+    )
+    .unwrap();
+    let line = key.public.unwrap().line;
+    let refused = server.login("neuve", None).await;
+    assert!(matches!(refused, Err(Error::AuthRejected(_))));
+
+    // Une clé désactivée ne compte pas, et la dernière ligne n'est pas terminée.
+    std::fs::create_dir(server.file(".ssh")).unwrap();
+    let before = format!("#{line}\n# fin");
+    std::fs::write(server.file(".ssh/authorized_keys"), &before).unwrap();
+    assert!(session.authorize_key(&line).await.unwrap());
+    assert!(!session.authorize_key(&line).await.unwrap());
+    let written = std::fs::read_to_string(server.file(".ssh/authorized_keys")).unwrap();
+    assert_eq!(written, format!("{before}\n{line}\n"));
+    server.login("neuve", None).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_authorized_key_creates_a_private_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let line = std::fs::read_to_string(server.file("id_unknown.pub")).unwrap();
+    assert!(session.authorize_key(line.trim()).await.unwrap());
+    for (name, expected) in [(".ssh", 0o700), (".ssh/authorized_keys", 0o600)] {
+        let mode = std::fs::metadata(server.file(name)).unwrap().permissions();
+        assert_eq!(mode.mode() & 0o777, expected, "{name}");
+    }
+    server.login("id_unknown", None).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restricted_account_refuses_a_new_key() {
+    let server = Sshd::start_with("ForceCommand cat\n").await;
+    let session = server.login("id", None).await.unwrap();
+    let refused = session.authorize_key("ssh-ed25519 AAAA").await;
+    assert!(matches!(refused, Err(Error::Authorize(_))), "{refused:?}");
+}
+
+#[test]
+fn openssh_reads_the_keys_we_create() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, kind) in [("ed", NewKey::Ed25519), ("rsa", NewKey::Rsa)] {
+        let key = generate_key(dir.path(), name, kind, "bob@pc", Some("sesame")).unwrap();
+        let read = Command::new("ssh-keygen")
+            .args(["-y", "-P", "sesame", "-f"])
+            .arg(&key.path)
+            .output()
+            .unwrap();
+        assert!(read.status.success(), "{read:?}");
+        let line = String::from_utf8(read.stdout).unwrap();
+        let expected = key.public.unwrap().line;
+        let body = |line: &str| line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(body(line.trim()), body(&expected));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -38,6 +38,7 @@ pub struct Hop {
     pub auth: Auth,
 }
 
+#[derive(Debug, Clone)]
 pub struct SessionOptions {
     /// Bastions, dans l'ordre où les traverser.
     pub jumps: Vec<Hop>,

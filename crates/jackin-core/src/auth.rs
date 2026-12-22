@@ -7,17 +7,18 @@ use russh::{
     MethodKind, MethodSet,
     client::{AuthResult, Handle, KeyboardInteractiveAuthResponse as Kbd},
     keys::{
-        Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg,
+        Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey,
         agent::{
             AgentIdentity,
             client::{AgentClient, AgentStream},
         },
-        load_secret_key,
     },
 };
 use zeroize::Zeroizing;
 
-use crate::{Error, Hop, Prompter, Question, Questions, Secret, session::Client};
+use crate::{
+    Error, Hop, KeyError, Prompter, Question, Questions, Secret, open_key, session::Client,
+};
 
 const MAX_ROUNDS: usize = 3;
 
@@ -215,26 +216,29 @@ async fn with_key(
     path: &Path,
     prompter: &dyn Prompter,
 ) -> Result<Next, Error> {
-    let mut loaded = load_key(path, None).await?;
-    if matches!(loaded, Err(russh::keys::Error::KeyIsEncrypted)) {
-        for attempt in 0..MAX_ROUNDS {
-            let secret = Secret::Passphrase { path: path.into() };
-            let passphrase = prompter
-                .secret(secret, attempt > 0)
-                .await
-                .ok_or(Error::AuthCancelled)?;
-            loaded = load_key(path, Some(passphrase)).await?;
-            if loaded.is_ok() {
-                break;
-            }
-        }
-    }
-    let key = loaded.map_err(|e| unreadable(path, &e))?;
+    let key = unlock(path, prompter).await?;
     let hash = rsa_hash(handle, &key.algorithm()).await?;
     Ok(handle
         .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
         .await?
         .into())
+}
+
+/// Ouvre une clé, en demandant sa passphrase si elle en a une.
+async fn unlock(path: &Path, prompter: &dyn Prompter) -> Result<PrivateKey, Error> {
+    let mut loaded = load_key(path, None).await?;
+    for attempt in 0..MAX_ROUNDS {
+        if !matches!(loaded, Err(KeyError::WrongPassphrase)) {
+            break;
+        }
+        let secret = Secret::Passphrase { path: path.into() };
+        let passphrase = prompter
+            .secret(secret, attempt > 0)
+            .await
+            .ok_or(Error::AuthCancelled)?;
+        loaded = load_key(path, Some(passphrase)).await?;
+    }
+    loaded.map_err(|e| unreadable(path, &e))
 }
 
 fn unreadable(path: &Path, reason: &dyn std::fmt::Display) -> Error {
@@ -248,26 +252,13 @@ fn unreadable(path: &Path, reason: &dyn std::fmt::Display) -> Error {
 async fn load_key(
     path: &Path,
     passphrase: Option<Zeroizing<String>>,
-) -> Result<Result<PrivateKey, russh::keys::Error>, Error> {
+) -> Result<Result<PrivateKey, KeyError>, Error> {
     let owned = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        // russh signale une clé PuTTY protégée par une autre erreur que les clés OpenSSH.
-        if passphrase.is_none() && std::fs::read(&owned).is_ok_and(|key| is_locked_ppk(&key)) {
-            return Err(russh::keys::Error::KeyIsEncrypted);
-        }
-        load_secret_key(owned, passphrase.as_ref().map(|p| p.as_str()))
+        open_key(&owned, passphrase.as_ref().map(|given| given.as_str()))
     })
     .await
     .map_err(|e| unreadable(path, &e))
-}
-
-fn is_locked_ppk(key: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(key);
-    text.trim_start().starts_with("PuTTY-User-Key-File-")
-        && text
-            .lines()
-            .filter_map(|line| line.strip_prefix("Encryption:"))
-            .any(|mode| mode.trim() != "none")
 }
 
 async fn rsa_hash(
@@ -303,6 +294,38 @@ async fn connect_agent() -> Result<DynAgent, Error> {
         .await
         .map(AgentClient::dynamic)
         .map_err(|e| Error::Agent(e.to_string()))
+}
+
+/// Empreintes SHA-256 des clés que l'agent détient.
+pub async fn agent_fingerprints() -> Result<Vec<String>, Error> {
+    let identities = connect_agent().await?.request_identities().await;
+    Ok(identities
+        .map_err(|e| Error::Agent(e.to_string()))?
+        .iter()
+        .filter_map(|identity| match identity {
+            AgentIdentity::PublicKey { key, .. } => Some(key.fingerprint(HashAlg::Sha256)),
+            AgentIdentity::Certificate { .. } => None,
+        })
+        .map(|fingerprint| fingerprint.to_string())
+        .collect())
+}
+
+pub async fn load_into_agent(path: &Path, prompter: &dyn Prompter) -> Result<(), Error> {
+    // L'agent d'abord : inutile de demander une passphrase s'il est arrêté.
+    let mut agent = connect_agent().await?;
+    let key = unlock(path, prompter).await?;
+    agent
+        .add_identity(&key, &[])
+        .await
+        .map_err(|e| Error::Agent(e.to_string()))
+}
+
+/// `public` : la ligne `authorized_keys` de la clé.
+pub async fn forget_from_agent(public: &str) -> Result<(), Error> {
+    let refused = |e: &dyn std::fmt::Display| Error::Agent(e.to_string());
+    let key = PublicKey::from_openssh(public).map_err(|e| refused(&e))?;
+    let mut agent = connect_agent().await?;
+    agent.remove_identity(&key).await.map_err(|e| refused(&e))
 }
 
 async fn with_agent(handle: &mut Handle<Client>, user: &str) -> Result<Next, Error> {

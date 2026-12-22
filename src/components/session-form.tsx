@@ -19,6 +19,7 @@ import {
 import {
   type Auth,
   defaultKey,
+  listKeys,
   pickKey,
   type SavedSession,
 } from "@/lib/backend"
@@ -37,6 +38,7 @@ export function SessionForm(props: {
 }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(props.session))
   const [error, setError] = useState<string | null>(null)
+  const [keys, setKeys] = useState<string[]>([])
   const isNew = !props.session.id
   const set = (change: Partial<Draft>) =>
     setDraft((previous) => ({ ...previous, ...change }))
@@ -48,6 +50,13 @@ export function SessionForm(props: {
       ),
     }))
 
+  useEffect(() => {
+    // Une aide à la saisie : sans elle, le champ reste utilisable.
+    listKeys().then(
+      ({ keys }) => setKeys(keys.map((key) => key.path)),
+      () => {},
+    )
+  }, [])
   useEffect(() => {
     if (!isNew) return
     void defaultKey().then((path) =>
@@ -173,6 +182,11 @@ export function SessionForm(props: {
           </Field>
         </div>
 
+        <datalist id="keys">
+          {keys.map((path) => (
+            <option key={path} value={path} />
+          ))}
+        </datalist>
         <section aria-label="Bastions" className="flex flex-col gap-2">
           {draft.jumps.map((jump, index) => (
             <div
@@ -276,6 +290,7 @@ function KeyField(props: {
       <FieldLabel>{props.label}</FieldLabel>
       <div className="flex w-full gap-2">
         <Input
+          list="keys"
           onChange={(e) => props.onChange(e.target.value)}
           spellCheck={false}
           value={props.value}

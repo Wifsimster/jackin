@@ -2,6 +2,7 @@ import {
   ChevronRightIcon,
   FolderIcon,
   ImportIcon,
+  KeyRoundIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -49,6 +50,8 @@ type Props = Actions & {
   onClose: (tab: number) => void
   onNew: () => void
   onImport: () => void
+  onKeys: () => void
+  showsKeys: boolean
 }
 
 const row =
@@ -142,6 +145,16 @@ export function Sidebar(props: Props) {
       </div>
 
       <div className="border-t p-2">
+        <Button
+          aria-current={props.showsKeys || undefined}
+          className="w-full justify-start aria-[current]:bg-primary/12"
+          onClick={props.onKeys}
+          size="sm"
+          variant="ghost"
+        >
+          <KeyRoundIcon />
+          Clés SSH
+        </Button>
         <Button
           className="w-full justify-start"
           onClick={props.onImport}

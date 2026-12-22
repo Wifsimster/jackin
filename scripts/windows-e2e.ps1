@@ -10,10 +10,13 @@ $ssh = Join-Path $HOME ".ssh"
 New-Item -ItemType Directory -Force $ssh | Out-Null
 $key = Join-Path $ssh "id_ed25519"
 if (-not (Test-Path $key)) { ssh-keygen -q -t ed25519 -N sesame -f $key }
-# Les comptes administrateurs utilisent ce fichier, avec des droits stricts.
-$authorized = "$env:ProgramData\ssh\administrators_authorized_keys"
-Copy-Item "$key.pub" $authorized -Force
-icacls $authorized /inheritance:r /grant "*S-1-5-32-544:F" /grant "SYSTEM:F" | Out-Null
+Copy-Item "$key.pub" (Join-Path $ssh "authorized_keys") -Force
+# Comme sous Linux : les clés d'un administrateur sont aussi dans son propre dossier.
+$config = "$env:ProgramData\ssh\sshd_config"
+(Get-Content $config) -notmatch "administrators" | Set-Content $config
+Restart-Service sshd
+Set-Service ssh-agent -StartupType Manual
+Start-Service ssh-agent
 
 $installer = (Get-ChildItem installeur/*-setup.exe | Select-Object -First 1).FullName
 "Installeur : {0:N1} Mo" -f ((Get-Item $installer).Length / 1MB)

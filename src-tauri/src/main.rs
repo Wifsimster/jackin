@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod keys;
 mod library;
 mod sessions;
 mod system;
@@ -30,6 +31,15 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             diagnostics::interface_ready,
             diagnostics::measure,
+            keys::list_keys,
+            keys::describe_key,
+            keys::generate_key,
+            keys::import_key,
+            keys::change_passphrase,
+            keys::key_to_agent,
+            keys::key_from_agent,
+            keys::reveal_key,
+            keys::install_key,
             library::list_sessions,
             library::save_session,
             library::delete_session,

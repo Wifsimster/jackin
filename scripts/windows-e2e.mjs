@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -77,6 +78,57 @@ try {
   await page.getByRole("img", { name: "Connectée" }).first().waitFor()
   await waitForText(">")
   await shot("4-sessions")
+
+  // Une clé créée ici, déposée sur le serveur, puis ouverte par l'agent de Windows.
+  await page.getByRole("button", { name: "Clés SSH" }).click()
+  const row = (name) => page.getByRole("listitem", { name, exact: true })
+  await row("id_ed25519").getByText("Protégée").waitFor()
+  await page.getByRole("button", { name: "Nouvelle clé" }).click()
+  await page.getByLabel("Passphrase", { exact: true }).fill("premiere")
+  await page.getByLabel("Confirmation").fill("premiere")
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  const created = row("id_ed25519_2")
+  await created.getByRole("button", { name: "Installer" }).click()
+  const session = page.getByLabel("Session", { exact: true })
+  const option = session.locator("option", { hasText: "ce PC" })
+  await session.selectOption(await option.getAttribute("value"))
+  await page.getByRole("button", { name: "Installer", exact: true }).click()
+  await page.getByLabel(/^Passphrase de .*id_ed25519_2$/).fill("premiere")
+  await page.getByRole("button", { name: "Valider" }).click()
+  await page.getByText("id_ed25519_2 installée et vérifiée sur ce PC").waitFor()
+
+  const menu = async (action) => {
+    await created.getByRole("button", { name: /^Autres actions/ }).click()
+    await page.getByRole("menuitem", { name: action }).click()
+  }
+  await menu("Changer la passphrase")
+  await page.getByLabel("Passphrase actuelle").fill("premiere")
+  await page.getByLabel("Nouvelle passphrase").fill("seconde")
+  await page.getByLabel("Confirmation").fill("seconde")
+  await page.getByRole("button", { name: "Enregistrer" }).click()
+  await page.getByText("Passphrase de id_ed25519_2 enregistrée").waitFor()
+  const file2 = `${process.env.USERPROFILE}\\.ssh\\id_ed25519_2`
+  const read = execFileSync("ssh-keygen", ["-y", "-P", "seconde", "-f", file2])
+  assert.match(read.toString(), /^ssh-ed25519 /)
+
+  await menu("Charger dans l'agent")
+  await page.getByLabel(/^Passphrase de .*id_ed25519_2$/).fill("seconde")
+  await page.getByRole("button", { name: "Valider" }).click()
+  await created.getByText("Dans l'agent").waitFor()
+
+  const start = Date.now()
+  await page.getByRole("button", { name: "Nouvelle clé" }).click()
+  await page.getByRole("radio", { name: "RSA 4096" }).click()
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  await row("id_rsa").getByText("Sans passphrase").waitFor()
+  console.log(`Clé RSA 4096 créée en ${Date.now() - start} ms`)
+  await shot("5-cles")
+
+  await page.getByRole("button", { name: "Modifier ce PC" }).click()
+  await page.getByRole("radio", { name: "Agent SSH" }).click()
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.getByRole("img", { name: "Connectée" }).nth(1).waitFor()
+  await shot("6-agent")
 } catch (error) {
   await shot("echec")
   throw error

@@ -38,6 +38,8 @@ pub enum Error {
     Agent(String),
     #[error("Le serveur a refusé d'ouvrir un terminal")]
     ShellRefused,
+    #[error("Clé non installée : {0}")]
+    Authorize(String),
     #[error("Tunnel impossible : {0}")]
     Tunnel(std::io::Error),
     #[error("Erreur SSH : {0}")]

@@ -1,4 +1,4 @@
-import { type FormEvent, useRef } from "react"
+import { type FormEvent, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -12,11 +12,63 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import type {
-  HostKeyPrompt,
-  QuestionsPrompt,
-  SecretPrompt,
+import {
+  answerPrompt,
+  type HostKeyPrompt,
+  type Prompt,
+  type QuestionsPrompt,
+  type SecretPrompt,
+  type SessionEvent,
 } from "@/lib/backend"
+
+/** `null` refuse ou annule. */
+type OnAnswer = (answers: string[] | null, remember?: boolean) => void
+
+export function PromptDialog(props: { prompt: Prompt; onAnswer: OnAnswer }) {
+  const { prompt, onAnswer } = props
+  switch (prompt.type) {
+    case "hostKey":
+      return (
+        <HostKeyDialog
+          onAnswer={(accepted) => onAnswer(accepted ? [] : null)}
+          prompt={prompt}
+        />
+      )
+    case "questions":
+      return (
+        <QuestionsDialog key={prompt.id} onAnswer={onAnswer} prompt={prompt} />
+      )
+    case "secret":
+      return (
+        <SecretDialog
+          key={prompt.id}
+          onAnswer={(secret, remember) =>
+            onAnswer(secret === null ? null : [secret], remember)
+          }
+          prompt={prompt}
+        />
+      )
+  }
+}
+
+/** Questions d'une opération sans terminal, posées par-dessus l'écran en cours. */
+export function usePrompts(onNotice: (text: string) => void) {
+  const [prompt, setPrompt] = useState<Prompt | null>(null)
+  const onEvent = (event: SessionEvent) => {
+    if (event.type === "notice") onNotice(event.message)
+    else if ("id" in event) setPrompt(event)
+  }
+  const dialog = prompt && (
+    <PromptDialog
+      onAnswer={(answers, remember) => {
+        void answerPrompt(prompt.id, answers, remember)
+        setPrompt(null)
+      }}
+      prompt={prompt}
+    />
+  )
+  return [dialog, onEvent] as const
+}
 
 export function PasteDialog(props: {
   text: string | null
@@ -97,7 +149,7 @@ export function ConfirmDialog(props: {
   )
 }
 
-export function HostKeyDialog(props: {
+function HostKeyDialog(props: {
   prompt: HostKeyPrompt
   onAnswer: (accepted: boolean) => void
 }) {
@@ -147,7 +199,7 @@ export function HostKeyDialog(props: {
   )
 }
 
-export function QuestionsDialog(props: {
+function QuestionsDialog(props: {
   prompt: QuestionsPrompt
   onAnswer: (answers: string[] | null) => void
 }) {
@@ -193,7 +245,7 @@ export function QuestionsDialog(props: {
   )
 }
 
-export function SecretDialog(props: {
+function SecretDialog(props: {
   prompt: SecretPrompt
   onAnswer: (secret: string | null, remember: boolean) => void
 }) {
@@ -214,7 +266,7 @@ export function SecretDialog(props: {
             >
               {prompt.refused
                 ? "Ce n'est pas le bon. Réessaie."
-                : "Le serveur attend un secret."}
+                : "Nécessaire pour continuer."}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4">

@@ -29,6 +29,16 @@ pub struct Sessions {
     prompts: Arc<Prompts>,
 }
 
+impl Sessions {
+    /// Pose ses questions dans la fenêtre, par `events`.
+    pub fn prompter(&self, events: Channel<Event>) -> WindowPrompter {
+        WindowPrompter {
+            events,
+            prompts: self.prompts.clone(),
+        }
+    }
+}
+
 struct Live {
     input: mpsc::UnboundedSender<Input>,
     credits: Arc<Credits>,
@@ -104,7 +114,7 @@ pub struct EventQuestion {
     echo: bool,
 }
 
-struct WindowPrompter {
+pub struct WindowPrompter {
     events: Channel<Event>,
     prompts: Arc<Prompts>,
 }
@@ -201,10 +211,7 @@ pub fn start_session(
     let (input, commands) = mpsc::unbounded_channel();
     let credits = Arc::new(Credits::default());
     let (monitor, visible) = watch::channel(false);
-    let prompter = Arc::new(WindowPrompter {
-        events: events.clone(),
-        prompts: sessions.prompts.clone(),
-    });
+    let prompter = Arc::new(sessions.prompter(events.clone()));
 
     // Verrou gardé jusqu'à l'insertion : la tâche ne peut pas chercher une session absente.
     let mut live = lock(&sessions.live);
@@ -247,7 +254,7 @@ pub fn start_session(
     Ok(())
 }
 
-fn hop(saved: jackin_store::Hop) -> Hop {
+pub fn hop(saved: jackin_store::Hop) -> Hop {
     Hop {
         host: saved.host,
         port: saved.port,

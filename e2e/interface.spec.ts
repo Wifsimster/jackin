@@ -8,6 +8,9 @@ declare global {
     output: (text: string) => void
     emit: (event: unknown) => void
     saved: Record<string, unknown>[]
+    keys: Record<string, unknown>[]
+    agent: string[] | null
+    finish: (error?: string) => void
   }
 }
 
@@ -18,6 +21,21 @@ async function fakeBackend(page: Page) {
     window.calls = []
     window.clipboard = ""
     window.saved = []
+    window.keys = []
+    window.agent = []
+    const key = (name: string, more = {}) => ({
+      path: `C:\\Users\\bob\\.ssh\\${name}`,
+      name,
+      format: "openssh",
+      locked: true,
+      public: {
+        algorithm: "Ed25519",
+        fingerprint: `SHA256:${name}-6xJm0Jc3sF2yN5b0cQ0i1n8u7o4p3l2k1j0h9g8`,
+        comment: "bob@pc-bureau",
+        line: `ssh-ed25519 AAAA${name} bob@pc-bureau`,
+      },
+      ...more,
+    })
     let callback = 0
     const invoke = async (command: string, args: Record<string, unknown>) => {
       window.calls.push({ command, args })
@@ -64,6 +82,45 @@ async function fakeBackend(page: Page) {
             })),
           )
           return { added: 4, known: 1, skipped: { RDP: 2 } }
+        case "list_keys":
+          return {
+            folder: "C:\\Users\\bob\\.ssh",
+            keys: structuredClone(window.keys),
+            agent: window.agent,
+            comment: "bob@pc-bureau",
+          }
+        case "generate_key":
+          if (window.keys.some((k) => k.name === args.name))
+            throw `${args.name} existe déjà`
+          window.keys.push(
+            key(String(args.name), { locked: args.passphrase !== "" }),
+          )
+          return window.keys.at(-1)
+        case "pick_key":
+          return "D:\\Clés\\Démo prod.ppk"
+        case "describe_key":
+          return key("Démo prod.ppk", {
+            path: args.path,
+            format: "putty",
+          })
+        case "import_key":
+          if (args.passphrase !== "123") throw "Passphrase incorrecte"
+          window.keys.push(key(String(args.name)))
+          return window.keys.at(-1)
+        case "change_passphrase":
+          for (const k of window.keys)
+            if (k.path === args.path) k.locked = args.next !== ""
+          return null
+        case "key_to_agent":
+        case "install_key":
+          window.emit = (event) => (args.events as FakeChannel).onmessage(event)
+          return new Promise((resolve, reject) => {
+            window.finish = (error) =>
+              error ? reject(error) : resolve({ added: true, refused: null })
+          })
+        case "key_from_agent":
+          window.agent = []
+          return null
         case "default_key":
           return "C:\\Users\\bob\\.ssh\\id_ed25519"
         case "read_clipboard":
@@ -314,6 +371,151 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   await page.getByRole("button", { name: "Supprimer" }).click()
   await expect(saved.getByText("labo")).toBeHidden()
   expect(await page.evaluate(() => window.saved.length)).toBe(3)
+})
+
+test("créer, protéger et importer des clés", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Clés SSH" }).click()
+  await expect(page.getByText("Aucune clé sur ce PC")).toBeVisible()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/cles-vide.png" })
+
+  await page.getByRole("button", { name: "Nouvelle clé" }).click()
+  await expect(page.getByLabel("Nom du fichier")).toHaveValue("id_ed25519")
+  await page.getByLabel("Passphrase", { exact: true }).fill("s3cret")
+  await page.getByLabel("Confirmation").fill("s3cre")
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  await expect(page.getByRole("alert")).toHaveText(/sont différentes/)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/cles-creer.png" })
+  await page.getByLabel("Confirmation").fill("s3cret")
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  const key = page.getByRole("listitem", { name: "id_ed25519", exact: true })
+  await expect(key.getByText("Protégée")).toBeVisible()
+
+  // Le nom suivant est libre, et suit le type choisi.
+  await page.getByRole("button", { name: "Nouvelle clé" }).click()
+  await expect(page.getByLabel("Nom du fichier")).toHaveValue("id_ed25519_2")
+  await page.getByRole("radio", { name: "RSA 4096" }).click()
+  await expect(page.getByLabel("Nom du fichier")).toHaveValue("id_rsa")
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  const rsa = page.getByRole("listitem", { name: "id_rsa" })
+  await expect(rsa.getByText("Sans passphrase")).toBeVisible()
+
+  await rsa.getByRole("button", { name: /^Autres actions/ }).click()
+  await page.getByRole("menuitem", { name: "Ajouter une passphrase" }).click()
+  await page.getByRole("button", { name: "Enregistrer" }).click()
+  await expect(page.getByRole("alert")).toHaveText(
+    "Indique la nouvelle passphrase",
+  )
+  await page.getByLabel("Nouvelle passphrase").fill("abc")
+  await page.getByLabel("Confirmation").fill("abc")
+  await page.getByRole("button", { name: "Enregistrer" }).click()
+  await expect(rsa.getByText("Protégée")).toBeVisible()
+
+  await page.getByRole("button", { name: "Importer", exact: true }).click()
+  await expect(page.getByLabel("Nom du fichier")).toHaveValue("Demo_prod")
+  await page.getByLabel("Passphrase actuelle").fill("124")
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("alert")).toHaveText("Passphrase incorrecte")
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/cles-importer.png" })
+  await page.getByLabel("Passphrase actuelle").fill("123")
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("listitem", { name: "Demo_prod" })).toBeVisible()
+  await expect(page.getByRole("dialog")).toBeHidden()
+
+  await key.getByRole("button", { name: /^Copier la clé publique/ }).click()
+  await expect
+    .poll(() => page.evaluate(() => window.clipboard))
+    .toBe("ssh-ed25519 AAAAid_ed25519 bob@pc-bureau")
+})
+
+test("installer une clé sur un serveur et la charger dans l'agent", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  await page.getByRole("button", { name: "Clés SSH" }).click()
+  await page.getByRole("button", { name: "Nouvelle clé" }).click()
+  await page.getByRole("button", { name: "Créer la clé" }).click()
+  const key = page.getByRole("listitem", { name: "id_ed25519" })
+  await expect(key.getByText("aucune session")).toBeVisible()
+
+  await key.getByRole("button", { name: "Installer" }).click()
+  // Une session sans utilisateur ne peut pas se connecter : elle n'est pas proposée.
+  await expect(page.getByLabel("Session", { exact: true })).not.toContainText(
+    "base de données",
+  )
+  await page
+    .getByLabel("Session", { exact: true })
+    .selectOption({ label: "labo (bob@10.0.0.4)" })
+  await page.getByRole("button", { name: "Installer", exact: true }).click()
+  await page.waitForFunction(() => "finish" in window)
+  await page.evaluate(() =>
+    window.emit({
+      type: "secret",
+      id: 9,
+      label: "Mot de passe de bob@10.0.0.4",
+      refused: false,
+    }),
+  )
+  await page.getByLabel("Mot de passe de bob@10.0.0.4").fill("azerty")
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/cles-installer.png" })
+  await page.keyboard.press("Enter")
+  await expect
+    .poll(() => answers(page))
+    .toEqual([{ id: 9, answers: ["azerty"], remember: false }])
+  // En plein travail, le dialogue ne se ferme pas.
+  await page.keyboard.press("Escape")
+  await page.evaluate(() => window.finish())
+  await expect(
+    page.getByText("id_ed25519 installée et vérifiée sur labo"),
+  ).toBeVisible()
+  await expect(key.getByText("1 session")).toBeVisible()
+  const saved = await page.evaluate(
+    () => window.saved.find((s) => s.name === "labo")?.auth,
+  )
+  expect(saved).toEqual({
+    kind: "key",
+    path: "C:\\Users\\bob\\.ssh\\id_ed25519",
+  })
+
+  await key.getByRole("button", { name: /^Autres actions/ }).click()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/cles-menu.png" })
+  await page.getByRole("menuitem", { name: "Charger dans l'agent" }).click()
+  await page.waitForFunction(() =>
+    window.calls.some((c) => c.command === "key_to_agent"),
+  )
+  await page.evaluate(() => {
+    const [key] = window.keys as { public: { fingerprint: string } }[]
+    window.agent = key ? [key.public.fingerprint] : []
+    window.finish()
+  })
+  await expect(key.getByText("Dans l'agent")).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/cles.png" })
+  await key.getByRole("button", { name: /^Autres actions/ }).click()
+  await page.getByRole("menuitem", { name: "Retirer de l'agent" }).click()
+  await expect(key.getByText("Dans l'agent")).toBeHidden()
+
+  // Un refus du serveur reste affiché et ne change pas la session.
+  await key.getByRole("button", { name: "Installer" }).click()
+  await page
+    .getByLabel("Session", { exact: true })
+    .selectOption({ label: "web2 (root@10.0.0.2)" })
+  await page.getByRole("button", { name: "Installer", exact: true }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.calls.filter((c) => c.command === "install_key").length,
+      ),
+    )
+    .toBe(2)
+  await page.evaluate(() => window.finish("Clé non installée : menu"))
+  await expect(page.getByRole("alert")).toHaveText("Clé non installée : menu")
 })
 
 test("le moniteur suit la session affichée et se règle", async ({ page }) => {

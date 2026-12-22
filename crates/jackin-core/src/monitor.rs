@@ -2,26 +2,19 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use russh::{ChannelMsg, ChannelReadHalf};
 use serde::Serialize;
 use tokio::{
     sync::watch,
-    time::{Instant, sleep_until, timeout},
+    time::{Instant, sleep_until},
 };
 
-use crate::{Error, Session};
+use crate::{Error, Session, remote::Remote};
 
 const INTERVAL: Duration = Duration::from_secs(2);
 /// Les pourcentages comparent deux mesures : la deuxième suit de près la première.
 const FIRST_INTERVAL: Duration = Duration::from_millis(500);
 const DISKS_INTERVAL: Duration = Duration::from_secs(30);
-const START_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_LINE: usize = 64 * 1024;
 
-/// Envoyé avant le script : un compte limité à un menu ou un équipement réseau n'y répond pas
-/// comme un vrai shell, et ne reçoit donc jamais la suite.
-const PROBE: &str = "echo jackin-$((40 + 2))\n";
-const PROBE_ANSWER: &str = "jackin-42";
 const SCRIPT: &str = include_str!("monitor.sh");
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -80,27 +73,13 @@ impl Session {
         if visible.wait_for(|visible| *visible).await.is_err() {
             return Ok(());
         }
-        let channel = self.handle.channel_open_session().await?;
-        channel.exec(true, "sh").await?;
-        let (read, write) = channel.split();
-        let mut lines = Lines {
-            read,
-            buffer: Vec::new(),
-        };
         let mut parser = Parser::default();
-        let started = timeout(START_TIMEOUT, async {
-            write.data_bytes(PROBE).await.ok()?;
-            // Un .bashrc bavard peut écrire avant la réponse.
-            while !lines.next().await?.ends_with(PROBE_ANSWER) {}
-            // Le shell a fini de lire la première ligne : il lira le script, puis nos demandes.
-            write.data_bytes(SCRIPT).await.ok()?;
-            while parser.line(&lines.next().await?) != Some(Step::Ready) {}
-            Some(())
-        });
-        if !matches!(started.await, Ok(Some(()))) {
-            let _ = write.close().await;
+        let header = |line: &str| {
+            parser.line(line);
+        };
+        let Some(Remote { mut lines, write }) = Remote::start(self, SCRIPT, header).await? else {
             return Ok(());
-        }
+        };
 
         let mut waiting = false;
         let mut disks_waiting = false;
@@ -146,34 +125,8 @@ impl Session {
     }
 }
 
-struct Lines {
-    read: ChannelReadHalf,
-    buffer: Vec<u8>,
-}
-
-impl Lines {
-    /// `None` : le shell est fini, ou ce n'en est pas un. Peut être abandonné sans rien perdre.
-    async fn next(&mut self) -> Option<String> {
-        loop {
-            if let Some(end) = self.buffer.iter().position(|byte| *byte == b'\n') {
-                let line: Vec<u8> = self.buffer.drain(..=end).collect();
-                return Some(String::from_utf8_lossy(&line).trim_end().into());
-            }
-            if self.buffer.len() > MAX_LINE {
-                return None;
-            }
-            match self.read.wait().await? {
-                ChannelMsg::Data { data } => self.buffer.extend_from_slice(&data),
-                ChannelMsg::Failure | ChannelMsg::Eof | ChannelMsg::Close => return None,
-                _ => {}
-            }
-        }
-    }
-}
-
 #[derive(Debug, PartialEq)]
 enum Step {
-    Ready,
     Reading(Box<Reading>),
     Disks,
 }
@@ -215,7 +168,6 @@ impl Parser {
             "host" => self.host = rest.into(),
             "os" => self.os = Some(rest.into()).filter(|os: &String| !os.is_empty()),
             "cores" => self.cores = rest.parse().ok(),
-            "ready" => return Some(Step::Ready),
             "cpu" => self.current.cpu = parse_cpu(rest),
             "load" => {
                 let mut values = rest.split(' ').map_while(|value| value.parse().ok());

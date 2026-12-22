@@ -1,6 +1,6 @@
 //! Sessions enregistrées, vues par l'interface.
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use jackin_core::Secret;
 use jackin_store::{Auth, SavedSession, Store, parse_mobaxterm};
@@ -31,6 +31,27 @@ impl Library {
             Ok(store) => action(store).map_err(|e| e.to_string()),
             Err(message) => Err(message.clone()),
         }
+    }
+
+    pub fn session(&self, id: &str) -> Result<SavedSession, String> {
+        let found = self.with(|store| Ok(store.sessions().iter().find(|s| s.id == id).cloned()))?;
+        found.ok_or_else(|| "Cette session n'existe plus".into())
+    }
+
+    /// Clés privées dont une session ou un bastion se sert.
+    pub fn key_paths(&self) -> Result<Vec<PathBuf>, String> {
+        self.with(|store| {
+            let hops = store
+                .sessions()
+                .iter()
+                .flat_map(|session| session.jumps.iter().chain([&session.target]));
+            Ok(hops
+                .filter_map(|hop| match &hop.auth {
+                    Auth::Key { path } => Some(path.into()),
+                    _ => None,
+                })
+                .collect())
+        })
     }
 }
 

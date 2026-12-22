@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 futures-util = "0.3.34"
+rand = "0.10"
 # `ring` plutôt que `aws-lc-rs` : pas de NASM ni de CMake pour compiler sous Windows.
 russh = { version = "0.66.2", default-features = false, features = [
   "ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh",
@@ -20,7 +21,6 @@ url = "2.5.9"
 zeroize = "1.9.2"
 
 [dev-dependencies]
-rand = "0.10"
 serde_json = "1.0.157"
 tempfile = "3"
 tokio = { version = "1.55.0", features = ["full"] }

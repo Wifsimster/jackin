@@ -2,14 +2,21 @@
 
 mod auth;
 mod error;
+mod install;
+mod keys;
 mod links;
 mod monitor;
 mod prompt;
+mod remote;
 mod session;
 mod tunnel;
 
-pub use auth::Auth;
+pub use auth::{Auth, agent_fingerprints, forget_from_agent, load_into_agent};
 pub use error::Error;
+pub use keys::{
+    KeyError, KeyFormat, KeyInfo, NewKey, PublicInfo, change_passphrase, describe_key,
+    generate_key, import_key, list_keys, open_key,
+};
 pub use links::{LinkTarget, classify_link};
 pub use monitor::{Disk, Memory, Network, Reading};
 pub use prompt::{BoxFuture, HostKeyQuestion, Prompter, Question, Questions, Secret};

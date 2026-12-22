@@ -7,13 +7,12 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
+import { KeysView } from "@/components/keys-view"
 import type { MonitorSettings } from "@/components/monitor-bar"
 import {
   ConfirmDialog,
-  HostKeyDialog,
+  PromptDialog,
   type Question,
-  QuestionsDialog,
-  SecretDialog,
 } from "@/components/prompts"
 import { SessionForm } from "@/components/session-form"
 import { Sidebar } from "@/components/sidebar"
@@ -39,6 +38,7 @@ import { useStored } from "@/lib/use-stored"
 type View =
   | { kind: "tab"; id: number }
   | { kind: "form"; key: number; session: SavedSession }
+  | { kind: "keys" }
 
 export function App() {
   const [sessions, setSessions] = useState<SavedSession[]>([])
@@ -241,11 +241,13 @@ export function App() {
               )
             }
             onImport={() => void runImport().catch(fail)}
+            onKeys={() => setView({ kind: "keys" })}
             onNew={() => showForm(emptySession)}
             onOpen={open}
             onOpenAgain={openNew}
             onSelect={(id) => setView({ kind: "tab", id })}
             sessions={sessions}
+            showsKeys={view.kind === "keys"}
             tabs={tabs}
           />
         )}
@@ -256,6 +258,13 @@ export function App() {
               key={view.key}
               onSubmit={submit}
               session={view.session}
+            />
+          )}
+          {view.kind === "keys" && (
+            <KeysView
+              onNotice={setNotice}
+              onSave={(session) => saveSession(session).then(refresh)}
+              sessions={sessions}
             />
           )}
           {tabs.map((tab) =>
@@ -354,24 +363,7 @@ export function App() {
         </Button>
       </footer>
 
-      {prompt?.type === "hostKey" && (
-        <HostKeyDialog
-          onAnswer={(accepted) => answer(accepted ? [] : null)}
-          prompt={prompt}
-        />
-      )}
-      {prompt?.type === "questions" && (
-        <QuestionsDialog key={prompt.id} onAnswer={answer} prompt={prompt} />
-      )}
-      {prompt?.type === "secret" && (
-        <SecretDialog
-          key={prompt.id}
-          onAnswer={(secret, remember) =>
-            answer(secret === null ? null : [secret], remember)
-          }
-          prompt={prompt}
-        />
-      )}
+      {prompt && <PromptDialog onAnswer={answer} prompt={prompt} />}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
       <AboutDialog onClose={() => setAbout(false)} open={about} />
     </div>

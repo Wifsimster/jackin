@@ -20,7 +20,8 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | `~/.ssh/config` | Import seulement, jamais modifié |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
 | Vieux algorithmes | Désactivés, activables serveur par serveur |
-| Clés | Référencées dans `~/.ssh` |
+| Clés | Dans `~/.ssh`, au format OpenSSH, utilisables par les autres outils. JackIn n'en écrase et n'en supprime aucune |
+| Installation d'une clé | Déposée dans `authorized_keys` par une session enregistrée, puis vérifiée par une vraie connexion avant de modifier la session |
 | Mots de passe et passphrases | Demandés à la connexion ; retenus dans le coffre Windows seulement si la case est cochée |
 | Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées |
 | Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état) |
@@ -117,12 +118,12 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 Compatibilités déclarées (peer dependencies, MSRV) contrôlées ; compilation réelle à valider à l'étape 1.
 
 ## Étapes
-Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0) ; moniteur serveur, étape 5 (0.3.0).
+Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0) ; moniteur serveur, étape 5 (0.3.0) ; clés, étape 4 (0.4.0).
 
 1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
 2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.
 3. **Connexions** : groupes, tags, palette Ctrl+K, import `~/.ssh/config`, bastion, tunnels manuels et automatiques.
-4. **Clés** : génération Ed25519, import, agent, installation sur un serveur, `known_hosts`.
+4. **Clés** : génération Ed25519 et RSA, import PuTTY et PEM, passphrase, agent, installation sur un serveur.
 5. **Moniteur serveur**.
 6. **Réglages** : thèmes, polices, raccourcis, options par connexion, import / export.
 7. **Livraison** : installeur, mises à jour, tests contre un vrai serveur OpenSSH.

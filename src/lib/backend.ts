@@ -74,6 +74,44 @@ export type ImportReport = {
   skipped: Record<string, number>
 }
 
+export type KeyInfo = {
+  path: string
+  name: string
+  format: "openssh" | "pem" | "putty"
+  /** Protégée par une passphrase. */
+  locked: boolean
+  /** Inconnue pour une clé PEM protégée et sans fichier `.pub`. */
+  public: {
+    algorithm: string
+    fingerprint: string
+    comment: string
+    /** Ligne à déposer sur un serveur. */
+    line: string
+  } | null
+}
+
+export type Keys = {
+  folder: string
+  keys: KeyInfo[]
+  /** Empreintes que l'agent SSH détient, `null` s'il ne tourne pas. */
+  agent: string[] | null
+  comment: string
+}
+
+export type NewKey = {
+  name: string
+  kind: "ed25519" | "rsa"
+  comment: string
+  passphrase: string
+}
+
+export type Installed = {
+  /** Faux si le serveur connaissait déjà la clé. */
+  added: boolean
+  /** Pourquoi le serveur refuse encore la clé, malgré le dépôt. */
+  refused: string | null
+}
+
 export type Measures = {
   version: string
   startupMs: number | null
@@ -160,6 +198,33 @@ export const deleteSession = (id: string) => invoke("delete_session", { id })
 export const pickImport = () => invoke<string | null>("pick_import")
 export const importSessions = (path: string) =>
   invoke<ImportReport>("import_sessions", { path })
+
+export const listKeys = () => invoke<Keys>("list_keys")
+export const describeKey = (path: string) =>
+  invoke<KeyInfo>("describe_key", { path })
+export const generateKey = (key: NewKey) => invoke<KeyInfo>("generate_key", key)
+export const importKey = (source: string, name: string, passphrase: string) =>
+  invoke<KeyInfo>("import_key", { source, name, passphrase })
+/** `next` vide retire la protection. */
+export const changePassphrase = (path: string, current: string, next: string) =>
+  invoke("change_passphrase", { path, current, next })
+export const keyToAgent = (
+  path: string,
+  onEvent: (event: SessionEvent) => void,
+) => invoke("key_to_agent", { path, events: new Channel(onEvent) })
+export const keyFromAgent = (line: string) =>
+  invoke("key_from_agent", { public: line })
+export const revealKey = (path: string) => invoke("reveal_key", { path })
+export const installKey = (
+  path: string,
+  session: string,
+  onEvent: (event: SessionEvent) => void,
+) =>
+  invoke<Installed>("install_key", {
+    path,
+    session,
+    events: new Channel(onEvent),
+  })
 
 export const readClipboard = () => invoke<string>("read_clipboard")
 export const writeClipboard = (text: string) =>
