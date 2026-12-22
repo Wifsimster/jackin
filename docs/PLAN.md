@@ -34,7 +34,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Coupures | Serveur muet abandonné après 15 s à la connexion, 120 s à l'authentification ; lien mort détecté en 40 s. Le délai ne court pas pendant une question |
 | Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état), même terminal : l'affichage est conservé |
 | Démarrage | Restaure les onglets sans se reconnecter automatiquement |
-| Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, code privé |
+| Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
 | Verrouillage | Repose sur la session Windows ; pas de mot de passe maître en V1 |
 | Langue | Français et anglais |
