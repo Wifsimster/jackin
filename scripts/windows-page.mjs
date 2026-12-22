@@ -14,5 +14,8 @@ export async function openedWindow() {
   }
   // Le port répond avant que la fenêtre existe.
   const [context] = browser.contexts()
-  return context.pages()[0] ?? (await context.waitForEvent("page"))
+  const page = context.pages()[0] ?? (await context.waitForEvent("page"))
+  // L'animation de lancement doit s'effacer d'elle-même.
+  await page.locator("#splash").waitFor({ state: "detached" })
+  return page
 }

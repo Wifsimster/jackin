@@ -2,6 +2,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "@/app"
 import { interfaceReady } from "@/lib/backend"
+import { openSplash } from "@/lib/splash"
 import "./index.css"
 
 // Raccourcis de navigateur de WebView2 : F5 rechargerait la page et couperait la session.
@@ -25,4 +26,9 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 )
-requestAnimationFrame(() => requestAnimationFrame(() => void interfaceReady()))
+requestAnimationFrame(() =>
+  requestAnimationFrame(() => {
+    void interfaceReady()
+    void openSplash()
+  }),
+)
