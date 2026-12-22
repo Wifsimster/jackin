@@ -19,6 +19,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
 | Sessions | Barre latérale de largeur réglable : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
 | Dossiers | Se créent, se renomment, se déplacent et se suppriment ; un dossier vide reste. En supprimer un propose de garder son contenu |
+| Ordre | Une session ou un dossier se glisse à n'importe quelle place, dans n'importe quel dossier. Un dossier jamais rangé à la main reste trié par nom ; dans les autres, les nouveautés vont à la fin |
 | Icônes | Une par session et par dossier, choisie dans une liste fixe. Seul son identifiant est enregistré |
 | MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié |

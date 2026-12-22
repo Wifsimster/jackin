@@ -43,6 +43,7 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
                     name: unescape(name),
                     icon: String::new(),
                     folder: folder.clone(),
+                    position: None,
                     target,
                     jumps,
                 }),

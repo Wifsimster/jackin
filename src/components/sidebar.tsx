@@ -8,7 +8,13 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react"
-import { type CSSProperties, type ReactNode, useState } from "react"
+import {
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react"
 import { ItemIcon } from "@/components/item-icon"
 import { StatusDot, type Tab } from "@/components/status"
 import { Button } from "@/components/ui/button"
@@ -27,11 +33,17 @@ import {
 import { Input } from "@/components/ui/input"
 import type { Library, SavedFolder, SavedSession } from "@/lib/backend"
 import {
+  accepts,
   address,
   buildTree,
+  type Drop,
   displayName,
+  type Entry,
+  entryKey,
   type Folder,
   filterLibrary,
+  folderKey,
+  isFolder,
 } from "@/lib/sessions"
 import { useStored } from "@/lib/use-stored"
 
@@ -45,6 +57,7 @@ type Actions = {
   onNewFolder: (parent: string[]) => void
   onEditFolder: (folder: SavedFolder) => void
   onDeleteFolder: (path: string[]) => void
+  onExpand: (key: string, open: boolean) => void
 }
 
 type Props = Actions & {
@@ -52,7 +65,7 @@ type Props = Actions & {
   activeTab: number | null
   library: Library
   expanded: string[]
-  onExpand: (key: string, open: boolean) => void
+  onMove: (moved: Entry, drop: Drop) => void
   onSelect: (tab: number) => void
   onClose: (tab: number) => void
   onImport: () => void
@@ -105,7 +118,7 @@ export function Sidebar(props: Props) {
       </div>
 
       {/* La place réservée à la barre de défilement tient lieu de marge droite. */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pl-2 [scrollbar-gutter:stable]">
         {props.tabs.length > 0 && (
           <section aria-label="Sessions ouvertes" className="mb-3">
             <Title count={props.tabs.length}>Ouvertes</Title>
@@ -139,7 +152,10 @@ export function Sidebar(props: Props) {
           </section>
         )}
 
-        <section aria-label="Sessions enregistrées">
+        <section
+          aria-label="Sessions enregistrées"
+          className="flex flex-1 flex-col"
+        >
           <div className="flex items-center">
             <Title count={found.sessions.length}>Enregistrées</Title>
             <Button
@@ -158,12 +174,7 @@ export function Sidebar(props: Props) {
               {searching ? "Aucun résultat." : "Aucune session pour l'instant."}
             </p>
           )}
-          <Branch
-            {...props}
-            depth={0}
-            folder={buildTree(found)}
-            searching={searching}
-          />
+          <Tree {...props} folder={buildTree(found)} searching={searching} />
         </section>
       </div>
 
@@ -201,74 +212,218 @@ function Title(props: { count: number; children: string }) {
   )
 }
 
-type BranchProps = Actions & {
+type TreeProps = Actions & {
   folder: Folder
-  depth: number
   searching: boolean
   expanded: string[]
-  onExpand: Props["onExpand"]
 }
 
-function Branch({ folder, depth, ...props }: BranchProps) {
+/** Tout ce qui est enregistré ; chaque ligne se glisse à une autre place. */
+function Tree({ onMove, ...props }: TreeProps & Pick<Props, "onMove">) {
+  const { folder, searching, expanded, onExpand } = props
+  const [moved, setMoved] = useState<Entry | null>(null)
+  const [drop, setDrop] = useState<Drop | null>(null)
+  const last = folder.entries.at(-1)
+
+  const hover = (event: DragEvent, target: Drop) => {
+    event.stopPropagation()
+    const next = moved && accepts(target, moved) ? target : null
+    if (next) event.preventDefault()
+    // L'événement se répète tant que l'élément est tenu, même immobile.
+    if (JSON.stringify(next) !== JSON.stringify(drop)) setDrop(next)
+  }
+  const end = () => {
+    setMoved(null)
+    setDrop(null)
+  }
+
+  // S'attarder sur un dossier replié l'ouvre, pour viser une place à l'intérieur.
+  const into = drop && !drop.beside ? folderKey(drop.folder) : null
+  const waits = into !== null && !searching && !expanded.includes(into)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `onExpand` change à chaque affichage
+  useEffect(() => {
+    if (!waits) return
+    const timer = setTimeout(() => onExpand(into, true), 600)
+    return () => clearTimeout(timer)
+  }, [waits, into])
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: reçoit ce qu'on lâche sous la dernière ligne
+    <div
+      className="flex-1 pb-4"
+      onDragEnd={end}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDrop(null)
+      }}
+      onDragOver={(e) => {
+        if (!last) return
+        hover(e, { folder: [], beside: { key: entryKey(last), after: true } })
+      }}
+      onDrop={(e) => {
+        if (!moved || !drop) return
+        e.preventDefault()
+        onMove(moved, drop)
+        end()
+      }}
+    >
+      <Branch {...props} depth={0} drag={{ moved, drop, setMoved, hover }} />
+    </div>
+  )
+}
+
+type Drag = {
+  moved: Entry | null
+  drop: Drop | null
+  setMoved: (entry: Entry) => void
+  hover: (event: DragEvent, target: Drop) => void
+}
+
+type BranchProps = TreeProps & { depth: number; drag: Drag }
+
+function Branch({ folder, depth, drag, ...props }: BranchProps) {
   const indent = { paddingLeft: `${depth * 0.875 + 0.5}rem` }
+  const beside = drag.drop?.beside
+  // Pendant une recherche, tout ce qui correspond doit être visible.
+  const isOpen = (key: string) =>
+    props.searching || props.expanded.includes(key)
   return (
     <ul>
-      {folder.folders.map((child) => (
-        <li key={child.key}>
-          <Collapsible
-            onOpenChange={(open) => props.onExpand(child.key, open)}
-            // Pendant une recherche, tout ce qui correspond doit être visible.
-            open={props.searching || props.expanded.includes(child.key)}
-          >
-            <FolderRow {...props} folder={child} indent={indent} />
-            <CollapsiblePanel>
-              <Branch {...props} depth={depth + 1} folder={child} />
-            </CollapsiblePanel>
-          </Collapsible>
-        </li>
-      ))}
-      {folder.sessions.map((session) => (
-        <li key={session.id}>
-          <Row
-            menu={
-              <>
-                <ContextMenuItem onClick={() => props.onOpenAgain(session)}>
-                  Ouvrir dans une nouvelle session
-                </ContextMenuItem>
-                <ContextMenuItem onClick={() => props.onEdit(session)}>
-                  Modifier
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  onClick={() => props.onDelete(session)}
-                  variant="destructive"
-                >
-                  Supprimer
-                </ContextMenuItem>
-              </>
-            }
-            name={displayName(session)}
-            onEdit={() => props.onEdit(session)}
-          >
-            <ContextMenuTrigger
-              className={`${row} pr-8`}
-              onClick={() => props.onOpen(session)}
-              render={<button type="button" />}
-              style={indent}
-              title={address(session)}
+      {folder.entries.map((entry) => (
+        <li className="relative" key={entryKey(entry)}>
+          {isFolder(entry) ? (
+            <Collapsible
+              onOpenChange={(open) => props.onExpand(entry.key, open)}
+              open={isOpen(entry.key)}
             >
-              <ItemIcon icon={session.icon} kind="server" />
-              <span className="truncate">{displayName(session)}</span>
-              {session.name && (
-                <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
-                  {session.host}
-                </span>
-              )}
-            </ContextMenuTrigger>
-          </Row>
+              <Draggable
+                drag={drag}
+                entry={entry}
+                folder={folder.path}
+                open={isOpen(entry.key)}
+              >
+                <FolderRow {...props} folder={entry} indent={indent} />
+              </Draggable>
+              <CollapsiblePanel>
+                <Branch
+                  {...props}
+                  depth={depth + 1}
+                  drag={drag}
+                  folder={entry}
+                />
+              </CollapsiblePanel>
+            </Collapsible>
+          ) : (
+            <Draggable drag={drag} entry={entry} folder={folder.path}>
+              <SessionRow {...props} indent={indent} session={entry} />
+            </Draggable>
+          )}
+          {beside?.key === entryKey(entry) && (
+            <span
+              className={`pointer-events-none absolute right-1 h-0.5 rounded-full bg-primary ${beside.after ? "bottom-0" : "top-0"}`}
+              data-slot="drop-line"
+              style={{ left: indent.paddingLeft }}
+            />
+          )}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Une ligne qui se glisse, et près de laquelle on en lâche une autre. */
+function Draggable(props: {
+  drag: Drag
+  entry: Entry
+  /** Dossier qui contient la ligne. */
+  folder: string[]
+  open?: boolean
+  children: ReactNode
+}) {
+  const { entry, folder, open } = props
+  const { moved, drop, setMoved, hover } = props.drag
+  const key = entryKey(entry)
+  const receives = drop && !drop.beside && folderKey(drop.folder) === key
+
+  const target = (event: DragEvent): Drop => {
+    const { top, height } = event.currentTarget.getBoundingClientRect()
+    const at = (event.clientY - top) / height
+    // Au milieu d'un dossier, on lâche dedans ; au bord d'une ligne, à côté.
+    if (!isFolder(entry) || at < 0.25 || (at > 0.75 && !open))
+      return { folder, beside: { key, after: at > 0.5 } }
+    const [first] = entry.entries
+    // Le bas d'un dossier déplié touche son premier élément.
+    return at > 0.75 && first
+      ? {
+          folder: entry.path,
+          beside: { key: entryKey(first), after: false },
+        }
+      : { folder: entry.path }
+  }
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: le bouton de la ligne garde le clavier
+    <div
+      className="rounded-md data-moved:opacity-50 data-receives:bg-primary/12 data-receives:ring-1 data-receives:ring-primary data-receives:ring-inset"
+      data-moved={(moved && entryKey(moved) === key) || undefined}
+      data-receives={receives || undefined}
+      draggable
+      onDragOver={(e) => hover(e, target(e))}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move"
+        // Un type à nous : lâché dans un champ, il n'y écrit rien.
+        e.dataTransfer.setData("application/x-jackin", key)
+        setMoved(entry)
+      }}
+    >
+      {props.children}
+    </div>
+  )
+}
+
+function SessionRow({
+  session,
+  indent,
+  ...props
+}: Actions & { session: SavedSession; indent: CSSProperties }) {
+  return (
+    <Row
+      menu={
+        <>
+          <ContextMenuItem onClick={() => props.onOpenAgain(session)}>
+            Ouvrir dans une nouvelle session
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => props.onEdit(session)}>
+            Modifier
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onClick={() => props.onDelete(session)}
+            variant="destructive"
+          >
+            Supprimer
+          </ContextMenuItem>
+        </>
+      }
+      name={displayName(session)}
+      onEdit={() => props.onEdit(session)}
+    >
+      <ContextMenuTrigger
+        className={`${row} pr-8`}
+        onClick={() => props.onOpen(session)}
+        render={<button type="button" />}
+        style={indent}
+        title={address(session)}
+      >
+        <ItemIcon icon={session.icon} kind="server" />
+        <span className="truncate">{displayName(session)}</span>
+        {session.name && (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+            {session.host}
+          </span>
+        )}
+      </ContextMenuTrigger>
+    </Row>
   )
 }
 

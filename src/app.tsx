@@ -28,6 +28,7 @@ import {
   importSessions,
   installUpdate,
   type Library,
+  moveItem,
   onUpdateReady,
   pickImport,
   readLibrary,
@@ -39,13 +40,18 @@ import {
 } from "@/lib/backend"
 import {
   address,
+  type Drop,
   displayName,
+  type Entry,
   emptySession,
   folderKeys,
+  isFolder,
   isInside,
+  orderAfter,
   rebase,
   rebaseKeys,
   sortFolders,
+  toItem,
 } from "@/lib/sessions"
 import { useStored } from "@/lib/use-stored"
 
@@ -183,11 +189,11 @@ export function App() {
           showForm(emptySession)
       },
     })
-  /** Ce qui est ouvert suit le dossier : l'enregistrer ensuite ne doit pas recréer l'ancien. */
-  const relocate = (from: string[], to: string[]) => {
+  /** Ce qui est ouvert suit son dossier : l'enregistrer ensuite ne doit pas recréer l'ancien. */
+  const relocate = (folderOf: (session: SavedSession) => string[]) => {
     const move = (session: SavedSession) => ({
       ...session,
-      folder: rebase(session.folder, from, to),
+      folder: folderOf(session),
     })
     setView((current) =>
       current.kind === "form"
@@ -196,13 +202,24 @@ export function App() {
     )
     setTabs((all) => all.map((tab) => ({ ...tab, session: move(tab.session) })))
   }
+  const relocateFolder = (from: string[], to: string[]) => {
+    relocate((session) => rebase(session.folder, from, to))
+    setExpanded((keys) => rebaseKeys(keys, folders, from, to))
+  }
   const submitFolder = async (from: string[] | null, folder: SavedFolder) => {
     await saveFolder(from, folder)
-    if (from) {
-      relocate(from, folder.path)
-      setExpanded((keys) => rebaseKeys(keys, folders, from, folder.path))
-    }
+    if (from) relocateFolder(from, folder.path)
     expand(folder.path.slice(0, -1))
+    await refresh()
+  }
+  const move = async (moved: Entry, drop: Drop) => {
+    const { folder } = drop
+    const order = orderAfter(library, moved, drop)
+    if (!order) return
+    await moveItem(toItem(moved), folder, order)
+    if (isFolder(moved)) relocateFolder(moved.path, [...folder, moved.name])
+    else relocate((s) => (s.id === moved.id ? folder : s.folder))
+    expand(folder)
     await refresh()
   }
   const removeFolder = async (path: string[], keepContent: boolean) => {
@@ -216,7 +233,7 @@ export function App() {
       isInside(view.session.folder, path)
     )
       showForm(emptySession)
-    relocate(path, parent)
+    relocate((session) => rebase(session.folder, path, parent))
     await refresh()
   }
   const askRemoveFolder = (path: string[]) => {
@@ -327,6 +344,7 @@ export function App() {
             }
             onImport={() => void runImport().catch(fail)}
             onKeys={() => setView({ kind: "keys" })}
+            onMove={(moved, drop) => void move(moved, drop).catch(fail)}
             onNew={(folder) => showForm({ ...emptySession, folder })}
             onNewFolder={(parent) => setFolderEdit({ parent })}
             onOpen={open}

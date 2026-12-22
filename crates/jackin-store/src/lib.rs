@@ -58,6 +58,9 @@ pub struct SavedSession {
     /// Du dossier le plus haut au plus profond.
     #[serde(default)]
     pub folder: Vec<String>,
+    /// Place dans son dossier ; absente, l'élément suit ceux qui en ont une.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
     #[serde(flatten)]
     pub target: Hop,
     #[serde(default)]
@@ -70,6 +73,17 @@ pub struct Folder {
     pub path: Vec<String>,
     #[serde(default)]
     pub icon: String,
+    /// Comme celle d'une session, avec qui elle se partage le niveau.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
+}
+
+/// Une session par son identifiant, ou un dossier par son chemin.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Item {
+    Session(String),
+    Folder(Vec<String>),
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -91,6 +105,7 @@ impl File {
             .map(|path| Folder {
                 path,
                 icon: String::new(),
+                position: None,
             })
             .collect();
         self.folders.extend(cited);
@@ -105,6 +120,43 @@ impl File {
             if let Some(rest) = path.strip_prefix(from) {
                 *path = [to, rest].concat();
             }
+        }
+    }
+
+    /// Échoue si la place est prise. Un dossier ne va pas dans lui-même.
+    fn move_folder(&mut self, from: &[String], to: &[String]) -> Result<(), Error> {
+        if to.starts_with(from) {
+            return Ok(());
+        }
+        self.check_free(to)?;
+        self.rebase(from, to);
+        if parent(from) != parent(to) {
+            self.place(&Item::Folder(to.to_vec()), None);
+        }
+        Ok(())
+    }
+
+    fn check_free(&self, path: &[String]) -> Result<(), Error> {
+        if self.folders.iter().any(|f| f.path == path) {
+            let name = path.last().cloned().unwrap_or_default();
+            return Err(Error::FolderExists(name));
+        }
+        Ok(())
+    }
+
+    fn place(&mut self, item: &Item, position: Option<u32>) {
+        let slot = match item {
+            Item::Session(id) => {
+                let session = self.sessions.iter_mut().find(|s| s.id == *id);
+                session.map(|s| &mut s.position)
+            }
+            Item::Folder(path) => {
+                let folder = self.folders.iter_mut().find(|f| f.path == *path);
+                folder.map(|f| &mut f.position)
+            }
+        };
+        if let Some(slot) = slot {
+            *slot = position;
         }
     }
 }
@@ -169,8 +221,14 @@ impl Store {
         }
         let mut file = self.file.clone();
         match file.sessions.iter_mut().find(|s| s.id == session.id) {
-            Some(slot) => *slot = session.clone(),
-            None => file.sessions.push(session.clone()),
+            Some(slot) => {
+                session.position = slot.position.filter(|_| slot.folder == session.folder);
+                *slot = session.clone();
+            }
+            None => {
+                session.position = None;
+                file.sessions.push(session.clone());
+            }
         }
         self.replace(file)?;
         Ok(session)
@@ -189,16 +247,44 @@ impl Store {
     /// Crée un dossier, ou renomme et déplace celui qui se trouvait à `from`, avec son contenu.
     pub fn save_folder(&mut self, from: Option<&[String]>, folder: Folder) -> Result<(), Error> {
         let mut file = self.file.clone();
-        if from != Some(&folder.path) && file.folders.iter().any(|f| f.path == folder.path) {
-            let name = folder.path.last().cloned().unwrap_or_default();
-            return Err(Error::FolderExists(name));
-        }
-        if let Some(from) = from {
-            file.rebase(from, &folder.path);
+        match from {
+            Some(from) => file.move_folder(from, &folder.path)?,
+            None => file.check_free(&folder.path)?,
         }
         match file.folders.iter_mut().find(|f| f.path == folder.path) {
             Some(known) => known.icon = folder.icon,
-            None => file.folders.push(folder),
+            None => file.folders.push(Folder {
+                position: None,
+                ..folder
+            }),
+        }
+        self.replace(file)
+    }
+
+    /// Met une session ou un dossier dans `folder`. `order` est l'ordre voulu pour tout ce
+    /// niveau, l'arrivant compris ; vide, le niveau garde le sien.
+    pub fn move_item(
+        &mut self,
+        item: &Item,
+        folder: &[String],
+        order: &[Item],
+    ) -> Result<(), Error> {
+        let mut file = self.file.clone();
+        match item {
+            Item::Session(id) => {
+                if let Some(session) = file.sessions.iter_mut().find(|s| s.id == *id) {
+                    session.folder = folder.to_vec();
+                }
+                file.place(item, None);
+            }
+            Item::Folder(from) => {
+                let to = [folder, from.last().map_or(&[], std::slice::from_ref)].concat();
+                file.move_folder(from, &to)?;
+                file.place(&Item::Folder(to), None);
+            }
+        }
+        for (position, item) in (0..).zip(order) {
+            file.place(item, Some(position));
         }
         self.replace(file)
     }
@@ -210,14 +296,25 @@ impl Store {
         path: &[String],
         keep_content: bool,
     ) -> Result<Vec<SavedSession>, Error> {
-        let Some((_, parent)) = path.split_last() else {
+        let Some(above) = parent(path) else {
             return Ok(Vec::new());
         };
         let mut file = self.file.clone();
         let mut removed = Vec::new();
         if keep_content {
             file.folders.retain(|f| f.path != path);
-            file.rebase(path, parent);
+            // Les positions de ce niveau ne valent rien dans celui du dessus.
+            for folder in &mut file.folders {
+                if parent(&folder.path) == Some(path) {
+                    folder.position = None;
+                }
+            }
+            for session in &mut file.sessions {
+                if session.folder == path {
+                    session.position = None;
+                }
+            }
+            file.rebase(path, above);
         } else {
             file.folders.retain(|f| !f.path.starts_with(path));
             (removed, file.sessions) = file
@@ -258,6 +355,10 @@ impl Store {
     }
 }
 
+fn parent(path: &[String]) -> Option<&[String]> {
+    path.split_last().map(|(_, parent)| parent)
+}
+
 fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
@@ -295,6 +396,7 @@ mod tests {
         Folder {
             path: path(text),
             icon: icon.into(),
+            position: None,
         }
     }
 
@@ -324,6 +426,7 @@ mod tests {
             name: name.into(),
             icon: String::new(),
             folder: path("Prod/Web"),
+            position: None,
             target: Hop {
                 host: host.into(),
                 port: 2222,
@@ -468,6 +571,82 @@ mod tests {
         let (folders, sessions) = content(&store);
         assert_eq!(folders, ["Test:", "Web:"]);
         assert_eq!(sessions, ["Test/d", "Web/c", "a"]);
+    }
+
+    /// Éléments d'un niveau qui ont une position, dans l'ordre, relus du disque.
+    fn placed(store: &Store, level: &[String]) -> Vec<String> {
+        let store = Store::open(store.path.clone()).unwrap();
+        let folders = store.folders().iter();
+        let folders = folders
+            .filter(|f| parent(&f.path) == Some(level))
+            .map(|f| (f.position, f.path.last().unwrap().clone()));
+        let sessions = store.sessions().iter();
+        let sessions = sessions
+            .filter(|s| s.folder == level)
+            .map(|s| (s.position, s.name.clone()));
+        let mut placed: Vec<_> = folders
+            .chain(sessions)
+            .filter(|(position, _)| position.is_some())
+            .collect();
+        placed.sort();
+        placed.into_iter().map(|(_, name)| name).collect()
+    }
+
+    #[test]
+    fn sessions_and_folders_keep_the_place_they_are_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        let [a, b, c] = [("a", "Prod"), ("b", "Prod"), ("c", "Test")].map(|(name, place)| {
+            let mut session = session(name, name);
+            session.folder = path(place);
+            store.save(session).unwrap()
+        });
+        store.save_folder(None, folder("Prod/Web", "")).unwrap();
+        let item = |session: &SavedSession| Item::Session(session.id.clone());
+        let web = |place: &str| Item::Folder(path(place));
+        let prod = path("Prod");
+
+        // Une session venue d'ailleurs, puis un dossier, entre les autres.
+        let order = [item(&b), item(&c), web("Prod/Web"), item(&a)];
+        store.move_item(&item(&c), &prod, &order).unwrap();
+        assert_eq!(placed(&store, &prod), ["b", "c", "Web", "a"]);
+
+        // Modifier une session ou un dossier sur place ne le déplace pas.
+        let mut edited = b.clone();
+        edited.name = "b2".into();
+        store.save(edited.clone()).unwrap();
+        store
+            .save_folder(Some(&path("Prod/Web")), folder("Prod/Site", "globe"))
+            .unwrap();
+        assert_eq!(placed(&store, &prod), ["b2", "c", "Site", "a"]);
+
+        // Ailleurs, l'ancienne position ne vaut plus rien.
+        edited.folder = path("Test");
+        store.save(edited).unwrap();
+        store.move_item(&web("Prod/Site"), &[], &[]).unwrap();
+        assert!(placed(&store, &path("Test")).is_empty());
+        assert!(placed(&store, &[]).is_empty());
+        assert_eq!(content(&store).0, ["Prod:", "Site:globe", "Test:"]);
+        store.delete_folder(&prod, true).unwrap();
+        assert!(placed(&store, &[]).is_empty());
+        assert_eq!(content(&store).1, ["Test/b2", "a", "c"]);
+    }
+
+    #[test]
+    fn a_folder_never_moves_into_itself_or_over_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        store.save(session("a", "a")).unwrap();
+        store.save_folder(None, folder("Test/Prod", "")).unwrap();
+        let before = content(&store);
+        let prod = Item::Folder(path("Prod"));
+        store.move_item(&prod, &path("Prod/Web"), &[]).unwrap();
+        assert_eq!(content(&store), before);
+        assert!(matches!(
+            store.move_item(&prod, &path("Test"), &[]),
+            Err(Error::FolderExists(name)) if name == "Prod"
+        ));
+        assert_eq!(content(&store), before);
     }
 
     #[test]

@@ -51,6 +51,7 @@ fn main() {
             library::save_session,
             library::delete_session,
             library::save_folder,
+            library::move_item,
             library::delete_folder,
             library::pick_import,
             library::import_sessions,

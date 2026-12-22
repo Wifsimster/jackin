@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use jackin_core::Secret;
-use jackin_store::{Auth, Folder, SavedSession, Store, parse_mobaxterm};
+use jackin_store::{Auth, Folder, Item, SavedSession, Store, parse_mobaxterm};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -96,6 +96,17 @@ pub fn save_folder(
     folder: Folder,
 ) -> Result<(), String> {
     library.with(|store| store.save_folder(from.as_deref(), folder))
+}
+
+/// `order` range tout le niveau d'arrivée ; vide, il garde son ordre.
+#[tauri::command]
+pub fn move_item(
+    library: State<'_, Library>,
+    item: Item,
+    folder: Vec<String>,
+    order: Vec<Item>,
+) -> Result<(), String> {
+    library.with(|store| store.move_item(&item, &folder, &order))
 }
 
 #[tauri::command]

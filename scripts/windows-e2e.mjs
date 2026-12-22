@@ -43,11 +43,11 @@ async function measured() {
   const mb = (bytes) => Math.round(bytes / 1024 / 1024)
   return { startupMs, appMb: mb(appBytes), totalMb: mb(totalBytes) }
 }
-/** Milieu d'un élément, en coordonnées de l'écran. */
-async function center(locator) {
+/** Milieu d'un élément, ou une autre hauteur de 0 à 1, en coordonnées de l'écran. */
+async function center(locator, at = 0.5) {
   const { x, y, width, height } = await locator.boundingBox()
   const [left, top] = await page.evaluate(() => [window.screenX, window.screenY])
-  return `${Math.round(left + x + width / 2)} ${Math.round(top + y + height / 2)}`
+  return `${Math.round(left + x + width / 2)} ${Math.round(top + y + height * at)}`
 }
 /** Fait un vrai geste et retourne son heure. */
 async function openHand() {
@@ -174,10 +174,19 @@ try {
   // Après rechargement : sessions relues du disque, passphrase reprise du coffre.
   await page.reload()
   const saved = page.getByRole("region", { name: "Sessions enregistrées" })
-  await saved.getByRole("button", { name: "Prod", exact: true }).click()
+  const prod = saved.getByRole("button", { name: "Prod", exact: true })
+  const here = saved.getByRole("button", { name: /^ce PC/ })
+  await prod.click()
   await saved.getByRole("button", { name: "Données", exact: true }).click()
   await saved.getByRole("button", { name: /^web/ }).waitFor()
-  await saved.getByRole("button", { name: /^ce PC/ }).click()
+
+  // Glissée par une vraie souris, la session passe au-dessus du dossier.
+  await sleep(500) // Fin du dépliage : les lignes ne bougent plus.
+  await hand(`glisse ${await center(here)} ${await center(prod, 0.1)}`)
+  const isAbove = async () => (await here.boundingBox()).y < (await prod.boundingBox()).y
+  for (let i = 0; i < 20 && !(await isAbove()); i++) await sleep(100)
+  assert.ok(await isAbove(), "la session n'a pas changé de place")
+  await here.click()
   await page.getByRole("img", { name: "Connectée" }).first().waitFor()
   await waitForText(">")
   await shot("5-sessions")
