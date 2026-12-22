@@ -54,6 +54,17 @@ jobs:
             target/release/bundle/nsis/*.exe
             target/release/bundle/nsis/*.sig
           if-no-files-found: error
+
+  windows-e2e:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with: { name: installeur, path: installeur }
       - name: Installer, lancer et se connecter à un vrai serveur OpenSSH
         shell: pwsh
         run: ./scripts/windows-e2e.ps1

@@ -7,3 +7,5 @@ playwright-report
 *.local
 .DS_Store
 *.key
+installeur
+windows-e2e

@@ -15,15 +15,27 @@ $authorized = "$env:ProgramData\ssh\administrators_authorized_keys"
 Copy-Item "$key.pub" $authorized -Force
 icacls $authorized /inheritance:r /grant "*S-1-5-32-544:F" /grant "SYSTEM:F" | Out-Null
 
-$installer = (Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName
+$installer = (Get-ChildItem installeur/*-setup.exe | Select-Object -First 1).FullName
 "Installeur : {0:N1} Mo" -f ((Get-Item $installer).Length / 1MB)
 Start-Process $installer -ArgumentList "/S" -Wait
 
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-$app = Start-Process "$env:LOCALAPPDATA\JackIn\jackin.exe" -PassThru
+$app = Start-Process "$env:LOCALAPPDATA\JackIn\jackin.exe" -PassThru -RedirectStandardError windows-e2e/stderr.txt
 try {
   node scripts/windows-e2e.mjs
   if ($LASTEXITCODE -ne 0) { throw "Le scénario a échoué" }
+} catch {
+  "Application arrêtée : $($app.HasExited), code : $($app.ExitCode)"
+  Get-Content windows-e2e/stderr.txt
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' OR Name='jackin.exe'" |
+    ForEach-Object { "[$($_.ParentProcessId) > $($_.ProcessId)] $($_.CommandLine)" }
+  Get-NetTCPConnection -State Listen | Where-Object LocalPort -In 22, 9222 | Format-Table LocalAddress, LocalPort, OwningProcess
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+  $image.Save("$PWD/windows-e2e/bureau.png")
+  throw
 } finally {
   if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
 }
