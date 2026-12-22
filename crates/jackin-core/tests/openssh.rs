@@ -321,6 +321,35 @@ async fn ctrl_c_works_while_the_interface_is_saturated() {
     }
 }
 
+/// OpenSSH pour Windows envoie un gros fichier ligne par ligne, un paquet chacune.
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_leaves_while_small_packets_pile_up() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, false).await;
+    let stopped = server.file("interrompu");
+    let script = format!(
+        "trap \"touch {}; exit\" INT; head -c 1200000 /dev/zero | tr \"\\0\" x; \
+         while :; do echo 0123456789; sleep 0.001; done",
+        stopped.display()
+    );
+    terminal.send(&format!("exec sh -c '{script}'\n"));
+    // L'interface n'accuse rien : la lecture s'arrête, et les lignes s'entassent.
+    while terminal.received.load(Ordering::SeqCst) < 1024 * 1024 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    terminal.send("\x03");
+    let start = Instant::now();
+    while !stopped.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "Ctrl+C n'est pas parti"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tunnel_reaches_the_server_and_closes() {
     let server = Sshd::start().await;
