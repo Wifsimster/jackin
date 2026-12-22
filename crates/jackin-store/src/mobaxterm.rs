@@ -1,9 +1,9 @@
-//! Lecture des exports MobaXterm (`.mxtsessions`, `.moba`) et de `MobaXterm.ini`.
+//! Lecture des exports MobaXterm (`.mobaconf`, `.mxtsessions`, `.moba`) et de `MobaXterm.ini`.
 //!
 //! Format non documenté par Mobatek, décrit par la communauté :
 //! <https://gist.github.com/Ruzgfpegk/ab597838e4abbe8de30d7224afd062ea>.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use crate::{Auth, Hop, SavedSession};
 
@@ -20,12 +20,13 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
         |_| encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
         |text| text.trim_start_matches('\u{feff}').to_owned(),
     );
+    let users = named_users(&text);
     let mut imported = Imported::default();
     // Un fichier .moba ne contient qu'une ligne de session, sans section.
     let mut in_bookmarks = true;
     let mut folder = Vec::new();
     for line in text.lines().map(str::trim) {
-        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+        if let Some(section) = section(line) {
             in_bookmarks = section == "Bookmarks" || section.starts_with("Bookmarks_");
             folder.clear();
         } else if !in_bookmarks {
@@ -36,7 +37,7 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
                 .map(unescape)
                 .collect();
         } else if let Some((name, fields)) = split_session(line) {
-            match read(&fields, home) {
+            match read(&fields, &users, home) {
                 Ok((target, jumps)) => imported.sessions.push(SavedSession {
                     id: String::new(),
                     name: unescape(name),
@@ -49,6 +50,26 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
         }
     }
     imported
+}
+
+fn section(line: &str) -> Option<&str> {
+    line.strip_prefix('[')?.strip_suffix(']')
+}
+
+/// Identifiants nommés, `nom=utilisateur:mot de passe chiffré`, qu'une session désigne par
+/// `[nom]`. Le mot de passe n'est pas lu.
+fn named_users(text: &str) -> HashMap<&str, &str> {
+    text.lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[Credentials]")
+        .skip(1)
+        .take_while(|line| section(line).is_none())
+        .filter_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            let (user, _) = value.split_once(':')?;
+            Some((name.trim(), user.trim()))
+        })
+        .collect()
 }
 
 /// `nom= #109#0%hôte%22%…#police…` : l'icône, puis les champs séparés par `%`.
@@ -64,7 +85,11 @@ fn split_session(line: &str) -> Option<(&str, Vec<&str>)> {
     Some((name.trim(), fields))
 }
 
-fn read(fields: &[&str], home: &Path) -> Result<(Hop, Vec<Hop>), &'static str> {
+fn read(
+    fields: &[&str],
+    users: &HashMap<&str, &str>,
+    home: &Path,
+) -> Result<(Hop, Vec<Hop>), &'static str> {
     let field = |index: usize| fields.get(index).copied().unwrap_or_default().trim();
     match field(0) {
         "0" => {}
@@ -74,7 +99,16 @@ fn read(fields: &[&str], home: &Path) -> Result<(Hop, Vec<Hop>), &'static str> {
         "11" => return Err("Navigateur"),
         _ => return Err("Autre type"),
     }
-    let target = hop(field(1), field(2), field(3), field(14), home).ok_or("SSH incomplète")?;
+    let hop = |host: &str, port: &str, user: &str, key: &str| {
+        let named = user
+            .trim()
+            .strip_prefix('[')
+            .and_then(|u| u.strip_suffix(']'));
+        // Identifiant absent du fichier : à compléter à la première connexion.
+        let user = named.map_or(user, |name| users.get(name).copied().unwrap_or_default());
+        hop(host, port, user, key, home)
+    };
+    let target = hop(field(1), field(2), field(3), field(14)).ok_or("SSH incomplète")?;
     // Un bastion par position ; ports, utilisateurs et clés peuvent manquer.
     let list = |index: usize| field(index).split("__PIPE__").collect::<Vec<_>>();
     let (hosts, ports, users, keys) = (list(8), list(9), list(10), list(15));
@@ -85,7 +119,7 @@ fn read(fields: &[&str], home: &Path) -> Result<(Hop, Vec<Hop>), &'static str> {
         .iter()
         .enumerate()
         .filter_map(|(i, host)| {
-            let mut jump = hop(host, &at(&ports, i), &at(&users, i), &at(&keys, i), home)?;
+            let mut jump = hop(host, &at(&ports, i), &at(&users, i), &at(&keys, i))?;
             // Comme MobaXterm : sans utilisateur propre, celui de la session.
             if jump.user.is_empty() {
                 jump.user.clone_from(&target.user);
@@ -108,7 +142,6 @@ fn hop(host: &str, port: &str, user: &str, key: &str, home: &Path) -> Option<Hop
     let user = match user.trim() {
         // Défini ailleurs dans MobaXterm : à compléter à la première connexion.
         "<default>" => String::new(),
-        user if user.starts_with('[') && user.ends_with(']') => String::new(),
         user => unescape(user),
     };
     let key = unescape(key.trim());
@@ -209,6 +242,24 @@ mod tests {
         ));
         assert_eq!(nested.sessions[0].folder, ["A", "B"]);
         assert_eq!(import(&format!("x= #109#0%h%22%u{TAIL}")).sessions.len(), 1);
+    }
+
+    #[test]
+    fn a_configuration_export_resolves_named_users() {
+        // Le fichier commence par les réglages, et les identifiants peuvent suivre les sessions.
+        let imported = import(&format!(
+            "[Misc]\r\nSkin=Dark\r\n[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\n\
+             a= #109#0%h1%22%[infra]%%-1%-1%%b%22%[infra]%{TAIL}\r\n\
+             b= #109#0%h2%22%[inconnu]%%-1{TAIL}\r\n\
+             [Credentials]\r\ninfra=root:c2VjcmV0\r\n[Passwords]\r\ninconnu=x:y\r\n"
+        ));
+        let [first, second] = imported.sessions.as_slice() else {
+            panic!("{imported:#?}");
+        };
+        assert_eq!(first.target, password("h1", 22, "root"));
+        assert_eq!(first.jumps, [password("b", 22, "root")]);
+        assert_eq!(second.target.user, "");
+        assert!(!format!("{imported:?}").contains("c2VjcmV0"));
     }
 
     #[test]

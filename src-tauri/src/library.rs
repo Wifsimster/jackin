@@ -89,7 +89,8 @@ pub async fn pick_import(app: AppHandle) -> Option<String> {
         .dialog()
         .file()
         .set_title("Choisir un export MobaXterm")
-        .add_filter("MobaXterm", &["mxtsessions", "moba", "ini"]);
+        .add_filter("MobaXterm", &["mobaconf", "mxtsessions", "moba", "ini"])
+        .add_filter("Tous les fichiers", &["*"]);
     if let Ok(documents) = app.path().document_dir() {
         dialog = dialog.set_directory(documents);
     }
@@ -113,7 +114,9 @@ pub fn import_sessions(
     let bytes = std::fs::read(&path).map_err(|e| format!("Lecture de {path} impossible : {e}"))?;
     let imported = parse_mobaxterm(&bytes, &home);
     if imported.sessions.is_empty() && imported.skipped.is_empty() {
-        return Err("Aucune session MobaXterm dans ce fichier".into());
+        return Err(
+            "Aucune session dans ce fichier : l'export MobaXterm doit inclure les sessions".into(),
+        );
     }
     let found = imported.sessions.len();
     let added = library.with(|store| store.import(imported.sessions))?;
