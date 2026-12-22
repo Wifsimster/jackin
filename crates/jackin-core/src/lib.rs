@@ -10,6 +10,6 @@ mod tunnel;
 pub use auth::Auth;
 pub use error::Error;
 pub use links::{LinkTarget, classify_link};
-pub use prompt::{BoxFuture, HostKeyQuestion, Prompter, Question, Questions};
-pub use session::{Credits, Input, Session, SessionOptions, Shell};
+pub use prompt::{BoxFuture, HostKeyQuestion, Prompter, Question, Questions, Secret};
+pub use session::{Credits, Hop, Input, Session, SessionOptions, Shell};
 pub use tunnel::Tunnel;

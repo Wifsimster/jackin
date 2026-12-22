@@ -12,14 +12,15 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, Error, HostKeyQuestion, Input, Prompter, Questions, Session,
-    SessionOptions,
+    Auth, BoxFuture, Credits, Error, Hop, HostKeyQuestion, Input, Prompter, Questions, Secret,
+    Session, SessionOptions,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::mpsc,
 };
+use zeroize::Zeroizing;
 
 struct Sshd {
     child: Child,
@@ -52,7 +53,15 @@ impl Sshd {
         keygen(&path("id_rsa"), "rsa", "");
         keygen(&path("id_locked"), "ed25519", "sesame");
         keygen(&path("id_unknown"), "ed25519", "");
-        let authorized: String = ["id.pub", "id_rsa.pub", "id_locked.pub"]
+        // Clé PuTTY de test de la bibliothèque ssh-key, passphrase « 123 ».
+        std::fs::write(path("id.ppk"), include_str!("fixtures/id_ed25519_123.ppk")).unwrap();
+        let putty = russh::keys::load_secret_key(path("id.ppk"), Some("123")).unwrap();
+        std::fs::write(
+            path("ppk.pub"),
+            putty.public_key().to_openssh().unwrap() + "\n",
+        )
+        .unwrap();
+        let authorized: String = ["ppk.pub", "id.pub", "id_rsa.pub", "id_locked.pub"]
             .iter()
             .map(|name| std::fs::read_to_string(path(name)).unwrap())
             .collect();
@@ -91,30 +100,56 @@ impl Sshd {
         self.dir.path().join(name)
     }
 
-    async fn login(&self, key: &str, passphrase: Option<&str>) -> Result<Session, Error> {
+    fn hop(&self, key: &str) -> Hop {
         let user = Command::new("id").arg("-un").output().unwrap().stdout;
+        Hop {
+            host: "127.0.0.1".into(),
+            port: self.port,
+            user: String::from_utf8(user).unwrap().trim().into(),
+            auth: Auth::Key {
+                path: self.file(key),
+            },
+        }
+    }
+
+    async fn login(&self, key: &str, passphrase: Option<&str>) -> Result<Session, Error> {
+        self.reach(Vec::new(), self.hop(key), passphrase).await
+    }
+
+    async fn reach(
+        &self,
+        jumps: Vec<Hop>,
+        target: Hop,
+        passphrase: Option<&str>,
+    ) -> Result<Session, Error> {
         Session::connect(
             SessionOptions {
-                host: "127.0.0.1".into(),
-                port: self.port,
-                user: String::from_utf8(user).unwrap().trim().into(),
+                jumps,
+                target,
                 known_hosts: self.file("known_hosts"),
             },
-            Auth::Key {
-                path: self.file(key),
-                passphrase: passphrase.map(|p| p.to_string().into()),
-            },
-            Arc::new(Trusting),
+            Arc::new(Trusting(passphrase.map(Into::into))),
         )
         .await
     }
 }
 
-struct Trusting;
+/// Accepte tout, et ne connaît qu'une passphrase.
+struct Trusting(Option<String>);
 
 impl Prompter for Trusting {
     fn accept_host_key(&self, _: HostKeyQuestion) -> BoxFuture<bool> {
         Box::pin(async { true })
+    }
+    fn secret(&self, secret: Secret, refused: bool) -> BoxFuture<Option<Zeroizing<String>>> {
+        assert!(matches!(secret, Secret::Passphrase { .. }));
+        // La première réponse est fausse : une erreur de frappe doit se rattraper.
+        let given = if refused {
+            self.0.clone()
+        } else {
+            self.0.as_ref().map(|_| "faute de frappe".into())
+        };
+        Box::pin(async move { given.map(Zeroizing::new) })
     }
     fn answer(&self, _: Questions) -> BoxFuture<Option<Vec<String>>> {
         Box::pin(async { None })
@@ -189,13 +224,14 @@ async fn keys_with_and_without_passphrase() {
     server.login("id", None).await.unwrap();
     server.login("id_rsa", None).await.unwrap();
     server.login("id_locked", Some("sesame")).await.unwrap();
+    server.login("id.ppk", Some("123")).await.unwrap();
     assert!(matches!(
         server.login("id_locked", None).await,
-        Err(Error::PassphraseRequired)
+        Err(Error::AuthCancelled)
     ));
     assert!(matches!(
         server.login("id_unknown", None).await,
-        Err(Error::AuthRejected)
+        Err(Error::AuthRejected(_))
     ));
     assert!(matches!(
         server.login("absente", None).await,
@@ -285,6 +321,31 @@ async fn tunnel_reaches_the_server_and_closes() {
     drop(tunnel);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(TcpStream::connect(("127.0.0.1", local)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_reached_through_two_jump_hosts() {
+    let (first, second, target) = (
+        Sshd::start().await,
+        Sshd::start().await,
+        Sshd::start().await,
+    );
+    let jumps = vec![first.hop("id"), second.hop("id_rsa")];
+    let session = target
+        .reach(jumps.clone(), target.hop("id"), None)
+        .await
+        .unwrap();
+    let terminal = open(&session, true).await;
+    terminal.send("exec sh\n");
+    terminal.send("echo port-${SSH_CONNECTION##* }\n");
+    terminal.wait_for(&format!("port-{}", target.port)).await;
+
+    let mut closed = target.hop("id");
+    closed.port = 1;
+    assert!(matches!(
+        target.reach(jumps, closed, None).await,
+        Err(Error::Jump { .. })
+    ));
 }
 
 /// Mesure, à lancer à la main : `cargo test --release -- --ignored --nocapture throughput`.

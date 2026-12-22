@@ -1,4 +1,6 @@
-use std::{future::Future, pin::Pin};
+use std::{future::Future, path::PathBuf, pin::Pin};
+
+use zeroize::Zeroizing;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -26,9 +28,25 @@ pub struct Questions {
     pub questions: Vec<Question>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Secret {
+    Password {
+        user: String,
+        host: String,
+        port: u16,
+    },
+    Passphrase {
+        path: PathBuf,
+    },
+}
+
 /// Questions que seule la personne devant l'écran peut trancher.
 pub trait Prompter: Send + Sync + 'static {
     fn accept_host_key(&self, question: HostKeyQuestion) -> BoxFuture<bool>;
+    /// Mot de passe ou passphrase. `refused` : la réponse précédente n'était pas la bonne.
+    /// `None` si la saisie est annulée.
+    fn secret(&self, secret: Secret, refused: bool) -> BoxFuture<Option<Zeroizing<String>>>;
+    /// Question libre du serveur, comme un code à usage unique.
     /// `None` si la saisie est annulée.
     fn answer(&self, questions: Questions) -> BoxFuture<Option<Vec<String>>>;
 }

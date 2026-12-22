@@ -30,8 +30,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: cargo fmt --all --check
-      - run: cargo clippy -p jackin-core --all-targets -- -D warnings
-      - run: cargo test -p jackin-core
+      - run: cargo clippy -p jackin-core -p jackin-store --all-targets -- -D warnings
+      - run: cargo test -p jackin-core -p jackin-store
 
   windows:
     runs-on: windows-latest
@@ -42,7 +42,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
       - run: npm ci
-      - run: cargo test -p jackin-core
+      - run: cargo test -p jackin-core -p jackin-store
       - run: npx tauri build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

@@ -18,16 +18,20 @@ pub enum Error {
         file: String,
         line: usize,
     },
+    #[error("Le bastion {jump} n'a pas pu joindre {address} : {source}")]
+    Jump {
+        jump: String,
+        address: String,
+        source: Box<russh::Error>,
+    },
     #[error("Clé du serveur refusée")]
     HostKeyRejected,
     #[error("Lecture ou écriture de known_hosts impossible : {0}")]
     KnownHosts(String),
-    #[error("Authentification refusée par le serveur")]
-    AuthRejected,
+    #[error("Authentification refusée pour {0}")]
+    AuthRejected(String),
     #[error("Authentification annulée")]
     AuthCancelled,
-    #[error("Cette clé est protégée : saisis sa passphrase")]
-    PassphraseRequired,
     #[error("Clé privée illisible ({path}) : {reason}")]
     PrivateKey { path: String, reason: String },
     #[error("Agent SSH indisponible : {0}")]

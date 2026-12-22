@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
@@ -8,10 +7,11 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, HostKeyQuestion, Input, LinkTarget, Prompter, Questions, Session,
-    SessionOptions, Tunnel, classify_link,
+    Auth, BoxFuture, Credits, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions, Secret,
+    Session, SessionOptions, Tunnel, classify_link,
 };
-use serde::{Deserialize, Serialize};
+use jackin_store::SavedSession;
+use serde::Serialize;
 use tauri::{
     AppHandle, Manager, State,
     async_runtime::JoinHandle,
@@ -19,6 +19,9 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot};
+use zeroize::Zeroizing;
+
+use crate::vault;
 
 #[derive(Default)]
 pub struct Sessions {
@@ -37,32 +40,18 @@ struct Live {
 #[derive(Default)]
 struct Prompts {
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, oneshot::Sender<Option<Vec<String>>>>>,
+    waiting: Mutex<HashMap<u64, oneshot::Sender<Option<Reply>>>>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+struct Reply {
+    answers: Vec<String>,
+    remember: bool,
+}
+
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Request {
-    host: String,
-    port: u16,
-    user: String,
-    auth: RequestAuth,
-    cols: u32,
-    rows: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum RequestAuth {
-    Password { password: String },
-    Key { path: PathBuf, passphrase: String },
-    Agent,
 }
 
 #[derive(Clone, Serialize)]
@@ -86,6 +75,14 @@ pub enum Event {
         instructions: String,
         questions: Vec<EventQuestion>,
     },
+    Secret {
+        id: u64,
+        label: String,
+        refused: bool,
+    },
+    Notice {
+        message: String,
+    },
     Connected,
     Failed {
         message: String,
@@ -108,7 +105,7 @@ struct WindowPrompter {
 }
 
 impl WindowPrompter {
-    fn ask(&self, event: impl FnOnce(u64) -> Event) -> oneshot::Receiver<Option<Vec<String>>> {
+    fn ask(&self, event: impl FnOnce(u64) -> Event) -> oneshot::Receiver<Option<Reply>> {
         let id = self.prompts.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
         lock(&self.prompts.waiting).insert(id, sender);
@@ -130,6 +127,31 @@ impl Prompter for WindowPrompter {
         Box::pin(async move { matches!(reply.await, Ok(Some(_))) })
     }
 
+    fn secret(&self, secret: Secret, refused: bool) -> BoxFuture<Option<Zeroizing<String>>> {
+        if refused {
+            // Le mot de passe retenu n'est plus bon : ne pas le reproposer la prochaine fois.
+            vault::forget(&secret);
+        } else if let Some(known) = vault::recall(&secret) {
+            return Box::pin(async move { Some(known) });
+        }
+        let label = match &secret {
+            Secret::Password { user, host, .. } => format!("Mot de passe de {user}@{host}"),
+            Secret::Passphrase { path } => format!("Passphrase de {}", path.display()),
+        };
+        let reply = self.ask(|id| Event::Secret { id, label, refused });
+        let events = self.events.clone();
+        Box::pin(async move {
+            let reply = reply.await.ok().flatten()?;
+            let given = Zeroizing::new(reply.answers.into_iter().next()?);
+            if reply.remember
+                && let Err(message) = vault::remember(&secret, &given)
+            {
+                let _ = events.send(Event::Notice { message });
+            }
+            Some(given)
+        })
+    }
+
     fn answer(&self, q: Questions) -> BoxFuture<Option<Vec<String>>> {
         let reply = self.ask(|id| Event::Questions {
             id,
@@ -144,16 +166,19 @@ impl Prompter for WindowPrompter {
                 })
                 .collect(),
         });
-        Box::pin(async move { reply.await.ok().flatten() })
+        Box::pin(async move { reply.await.ok().flatten().map(|reply| reply.answers) })
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn start_session(
     app: AppHandle,
     sessions: State<'_, Sessions>,
     id: String,
-    request: Request,
+    session: SavedSession,
+    cols: u32,
+    rows: u32,
     output: Channel<InvokeResponseBody>,
     events: Channel<Event>,
 ) -> Result<(), String> {
@@ -163,6 +188,11 @@ pub fn start_session(
         .map_err(|e| e.to_string())?
         .join(".ssh")
         .join("known_hosts");
+    let options = SessionOptions {
+        jumps: session.jumps.into_iter().map(hop).collect(),
+        target: hop(session.target),
+        known_hosts,
+    };
     let (input, commands) = mpsc::unbounded_channel();
     let credits = Arc::new(Credits::default());
     let prompter = Arc::new(WindowPrompter {
@@ -178,8 +208,8 @@ pub fn start_session(
             let end = run(
                 &app,
                 &id,
-                request,
-                known_hosts,
+                options,
+                (cols, rows),
                 prompter,
                 commands,
                 credits,
@@ -209,34 +239,33 @@ pub fn start_session(
     Ok(())
 }
 
+fn hop(saved: jackin_store::Hop) -> Hop {
+    Hop {
+        host: saved.host,
+        port: saved.port,
+        user: saved.user,
+        auth: match saved.auth {
+            jackin_store::Auth::Password => Auth::Password,
+            jackin_store::Auth::Key { path } => Auth::Key { path: path.into() },
+            jackin_store::Auth::Agent => Auth::Agent,
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run(
     app: &AppHandle,
     id: &str,
-    request: Request,
-    known_hosts: PathBuf,
+    options: SessionOptions,
+    (cols, rows): (u32, u32),
     prompter: Arc<WindowPrompter>,
     commands: mpsc::UnboundedReceiver<Input>,
     credits: Arc<Credits>,
     output: Channel<InvokeResponseBody>,
     events: &Channel<Event>,
 ) -> Result<Option<u32>, jackin_core::Error> {
-    let auth = match request.auth {
-        RequestAuth::Password { password } => Auth::Password(password.into()),
-        RequestAuth::Key { path, passphrase } => Auth::Key {
-            path,
-            passphrase: (!passphrase.is_empty()).then(|| passphrase.into()),
-        },
-        RequestAuth::Agent => Auth::Agent,
-    };
-    let options = SessionOptions {
-        host: request.host,
-        port: request.port,
-        user: request.user,
-        known_hosts,
-    };
-    let session = Arc::new(Session::connect(options, auth, prompter).await?);
-    let shell = session.shell(request.cols, request.rows).await?;
+    let session = Arc::new(Session::connect(options, prompter).await?);
+    let shell = session.shell(cols, rows).await?;
     if let Some(live) = lock(&app.state::<Sessions>().live).get_mut(id) {
         live.session = Some(session.clone());
     }
@@ -252,9 +281,14 @@ async fn run(
 
 /// `None` refuse ou annule.
 #[tauri::command]
-pub fn answer_prompt(sessions: State<'_, Sessions>, id: u64, answers: Option<Vec<String>>) {
+pub fn answer_prompt(
+    sessions: State<'_, Sessions>,
+    id: u64,
+    answers: Option<Vec<String>>,
+    remember: bool,
+) {
     if let Some(sender) = lock(&sessions.prompts.waiting).remove(&id) {
-        let _ = sender.send(answers);
+        let _ = sender.send(answers.map(|answers| Reply { answers, remember }));
     }
 }
 

@@ -15,10 +15,13 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Design system | coss ui (Base UI, MIT), thème sombre, densité compacte |
 | Paramétrage | 100 % dans l'application. Le fichier TOML n'est que le stockage |
 | Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
+| Sessions | Barre latérale : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
+| MobaXterm | Import des exports `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
 | Vieux algorithmes | Désactivés, activables serveur par serveur |
-| Clés | Référencées dans `~/.ssh` ; passphrases dans le coffre Windows |
+| Clés | Référencées dans `~/.ssh` |
+| Mots de passe et passphrases | Demandés à la connexion ; retenus dans le coffre Windows seulement si la case est cochée |
 | Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées |
 | Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état) |
 | Démarrage | Restaure les onglets sans se reconnecter automatiquement |
@@ -112,6 +115,8 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 Compatibilités déclarées (peer dependencies, MSRV) contrôlées ; compilation réelle à valider à l'étape 1.
 
 ## Étapes
+Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0).
+
 1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
 2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.
 3. **Connexions** : groupes, tags, palette Ctrl+K, import `~/.ssh/config`, bastion, tunnels manuels et automatiques.

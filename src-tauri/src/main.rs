@@ -2,9 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod library;
 mod sessions;
 mod system;
 mod updates;
+mod vault;
+
+use tauri::Manager;
 
 fn main() {
     let started = diagnostics::Started::now();
@@ -18,12 +22,19 @@ fn main() {
         .manage(sessions::Sessions::default())
         .manage(updates::Updates::default())
         .setup(|app| {
+            vault::init();
+            app.manage(library::Library::open(app.handle()));
             updates::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             diagnostics::interface_ready,
             diagnostics::measure,
+            library::list_sessions,
+            library::save_session,
+            library::delete_session,
+            library::pick_import,
+            library::import_sessions,
             sessions::start_session,
             sessions::answer_prompt,
             sessions::send_input,

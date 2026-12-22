@@ -1,6 +1,6 @@
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 // Le presse-papiers passe par Rust : WebView2 demanderait une autorisation à chaque lecture.
 #[tauri::command]
@@ -30,6 +30,10 @@ pub async fn pick_key(app: AppHandle) -> Option<String> {
     if let Ok(home) = app.path().home_dir() {
         dialog = dialog.set_directory(home.join(".ssh"));
     }
+    pick(dialog).await
+}
+
+pub async fn pick(dialog: FileDialogBuilder<Wry>) -> Option<String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     dialog.pick_file(move |file| {
         let _ = sender.send(file);

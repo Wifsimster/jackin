@@ -1,0 +1,221 @@
+//! Lecture des exports MobaXterm (`.mxtsessions`, `.moba`) et de `MobaXterm.ini`.
+//!
+//! Format non documenté par Mobatek, décrit par la communauté :
+//! <https://gist.github.com/Ruzgfpegk/ab597838e4abbe8de30d7224afd062ea>.
+
+use std::path::Path;
+
+use crate::{Auth, Hop, SavedSession};
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    pub sessions: Vec<SavedSession>,
+    /// Types que JackIn ne sait pas ouvrir, un par session écartée.
+    pub skipped: Vec<&'static str>,
+}
+
+pub fn parse(bytes: &[u8], home: &Path) -> Imported {
+    // MobaXterm écrit en Windows-1252 ; l'UTF-8 est accepté pour les fichiers retouchés.
+    let text = std::str::from_utf8(bytes).map_or_else(
+        |_| encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
+        |text| text.trim_start_matches('\u{feff}').to_owned(),
+    );
+    let mut imported = Imported::default();
+    // Un fichier .moba ne contient qu'une ligne de session, sans section.
+    let mut in_bookmarks = true;
+    let mut folder = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            in_bookmarks = section == "Bookmarks" || section.starts_with("Bookmarks_");
+            folder.clear();
+        } else if !in_bookmarks {
+        } else if let Some(path) = line.strip_prefix("SubRep=") {
+            folder = path
+                .split('\\')
+                .filter(|part| !part.is_empty())
+                .map(unescape)
+                .collect();
+        } else if let Some((name, fields)) = split_session(line) {
+            match read(&fields, home) {
+                Ok((target, jumps)) => imported.sessions.push(SavedSession {
+                    id: String::new(),
+                    name: unescape(name),
+                    folder: folder.clone(),
+                    target,
+                    jumps,
+                }),
+                Err(kind) => imported.skipped.push(kind),
+            }
+        }
+    }
+    imported
+}
+
+/// `nom= #109#0%hôte%22%…#police…` : l'icône, puis les champs séparés par `%`.
+fn split_session(line: &str) -> Option<(&str, Vec<&str>)> {
+    let icon = line.match_indices('#').find_map(|(at, _)| {
+        let rest = &line[at + 1..];
+        let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+        (digits > 0 && rest[digits..].starts_with('#')).then_some((at, at + digits + 2))
+    })?;
+    // Le nom peut contenir « = » : c'est le dernier avant l'icône qui sépare.
+    let name = &line[..line[..icon.0].rfind('=')?];
+    let fields = line[icon.1..].split('#').next()?.split('%').collect();
+    Some((name.trim(), fields))
+}
+
+fn read(fields: &[&str], home: &Path) -> Result<(Hop, Vec<Hop>), &'static str> {
+    let field = |index: usize| fields.get(index).copied().unwrap_or_default().trim();
+    match field(0) {
+        "0" => {}
+        "4" => return Err("RDP"),
+        "5" => return Err("VNC"),
+        "7" => return Err("SFTP"),
+        "11" => return Err("Navigateur"),
+        _ => return Err("Autre type"),
+    }
+    let target = hop(field(1), field(2), field(3), field(14), home).ok_or("SSH incomplète")?;
+    // Un bastion par position ; ports, utilisateurs et clés peuvent manquer.
+    let list = |index: usize| field(index).split("__PIPE__").collect::<Vec<_>>();
+    let (hosts, ports, users, keys) = (list(8), list(9), list(10), list(15));
+    let at = |list: &[&'_ str], index: usize| -> String {
+        list.get(index).copied().unwrap_or_default().to_owned()
+    };
+    let jumps = hosts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, host)| {
+            let mut jump = hop(host, &at(&ports, i), &at(&users, i), &at(&keys, i), home)?;
+            // Comme MobaXterm : sans utilisateur propre, celui de la session.
+            if jump.user.is_empty() {
+                jump.user.clone_from(&target.user);
+            }
+            Some(jump)
+        })
+        .collect();
+    Ok((target, jumps))
+}
+
+fn hop(host: &str, port: &str, user: &str, key: &str, home: &Path) -> Option<Hop> {
+    let host = unescape(host.trim());
+    if host.is_empty() {
+        return None;
+    }
+    let port = match port.trim() {
+        "" => 22,
+        port => port.parse().ok().filter(|port| *port != 0)?,
+    };
+    let user = match user.trim() {
+        // Défini ailleurs dans MobaXterm : à compléter à la première connexion.
+        "<default>" => String::new(),
+        user if user.starts_with('[') && user.ends_with(']') => String::new(),
+        user => unescape(user),
+    };
+    let key = unescape(key.trim());
+    let auth = if key.is_empty() {
+        Auth::Password
+    } else {
+        let home = home.display().to_string();
+        let drive = home
+            .split(':')
+            .next()
+            .filter(|d| d.len() == 1)
+            .unwrap_or("C");
+        Auth::Key {
+            path: key
+                .replace("_CurrentDrive_", drive)
+                .replace("_ProfileDir_", &home)
+                .replace("_MyDocuments_", &format!(r"{home}\Documents")),
+        }
+    };
+    Some(Hop {
+        host,
+        port,
+        user,
+        auth,
+    })
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("__PTVIRG__", ";")
+        .replace("__DIEZE__", "#")
+        .replace("__PERCENT__", "%")
+        .replace("__DBLQUO__", "\"")
+        .replace("__PIPE__", "|")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TAIL: &str = "#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%0%-1%<none>%%0%0%-1%-1#0# #-1";
+
+    fn import(text: &str) -> Imported {
+        let bytes = encoding_rs::WINDOWS_1252.encode(text).0;
+        parse(&bytes, Path::new(r"C:\Users\bob"))
+    }
+
+    fn password(host: &str, port: u16, user: &str) -> Hop {
+        Hop {
+            host: host.into(),
+            port,
+            user: user.into(),
+            auth: Auth::Password,
+        }
+    }
+
+    #[test]
+    fn a_full_export_keeps_folders_keys_and_gateways() {
+        let imported = import(&format!(
+            "[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\n\
+             Référence € a=b= #109#0%localhost%22%<default>%%-1%-1%%%%%0%0%0%%%-1%0%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0{TAIL}\r\n\
+             Deck=#109#0%192.168.137.40%2222%deck%%0%0%%%%%0%0%0%_CurrentDrive_:\\cles\\deck.ppk%%-1{TAIL}\r\n\
+             \r\n[Bookmarks_1]\r\nSubRep=Prod\\Données\r\nImgNum=41\r\n\
+             via=; logout#109#0%db%22%root%%-1%-1%%b1__PIPE__b2%22__PIPE__2200%alice__PIPE__%0%0%0%_ProfileDir_\\.ssh\\id%__PIPE___ProfileDir_\\.ssh\\b2%-1{TAIL}\r\n\
+             bureau= #91#4%win%3389%bob%0%0{TAIL}\r\n\
+             [Misc]\r\npiege= #109#0%ailleurs%22%x{TAIL}\r\n"
+        ));
+        assert_eq!(imported.skipped, ["RDP"]);
+        let [reference, deck, via] = imported.sessions.as_slice() else {
+            panic!("{imported:#?}");
+        };
+        assert_eq!(reference.name, "Référence € a=b");
+        assert!(reference.folder.is_empty() && reference.jumps.is_empty());
+        assert_eq!(reference.target, password("localhost", 22, ""));
+
+        assert_eq!(
+            (deck.target.port, deck.target.user.as_str()),
+            (2222, "deck")
+        );
+        let key = |path: &str| Auth::Key { path: path.into() };
+        assert_eq!(deck.target.auth, key(r"C:\cles\deck.ppk"));
+
+        assert_eq!(
+            (via.name.as_str(), via.folder.join("/")),
+            ("via", "Prod/Données".into())
+        );
+        assert_eq!(via.target.auth, key(r"C:\Users\bob\.ssh\id"));
+        let second = Hop {
+            auth: key(r"C:\Users\bob\.ssh\b2"),
+            ..password("b2", 2200, "root")
+        };
+        assert_eq!(via.jumps, [password("b1", 22, "alice"), second]);
+    }
+
+    #[test]
+    fn double_backslashes_and_single_session_files_are_accepted() {
+        let nested = import(&format!(
+            "[Bookmarks_2]\nSubRep=A\\\\B\nx=#109#0%h%22%u{TAIL}"
+        ));
+        assert_eq!(nested.sessions[0].folder, ["A", "B"]);
+        assert_eq!(import(&format!("x= #109#0%h%22%u{TAIL}")).sessions.len(), 1);
+    }
+
+    #[test]
+    fn unrelated_files_import_nothing() {
+        assert_eq!(import("[Section]\na=b\n#1#0%h%22"), Imported::default());
+        assert_eq!(import(""), Imported::default());
+        assert_eq!(import("x= #109#0%%22%u").skipped, ["SSH incomplète"]);
+        assert_eq!(import("x= #109#0%h%99999%u").skipped, ["SSH incomplète"]);
+    }
+}

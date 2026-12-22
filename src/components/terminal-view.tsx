@@ -7,9 +7,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { PasteDialog } from "@/components/prompts"
 import {
   readClipboard,
+  type SavedSession,
   Session,
   type SessionEvent,
-  type Target,
   writeClipboard,
 } from "@/lib/backend"
 import { hasFastWebgl } from "@/lib/gpu"
@@ -43,14 +43,18 @@ const theme: ITheme = {
 }
 
 type Props = {
-  target: Target
+  saved: SavedSession
+  /** Une session en arrière-plan reste connectée, sans être dessinée. */
+  active: boolean
   onEvent: (event: SessionEvent) => void
   onNotice: (message: string) => void
 }
 
-export function TerminalView({ target, onEvent, onNotice }: Props) {
+export function TerminalView({ saved, active, onEvent, onNotice }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>(null)
+  const fitted = useRef<FitAddon>(null)
+  const [ready, setReady] = useState(false)
   const [link, setLink] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const emit = useEffectEvent(onEvent)
@@ -58,7 +62,7 @@ export function TerminalView({ target, onEvent, onNotice }: Props) {
   const begin = useEffectEvent(
     (session: Session, term: Terminal, onOutput: (data: Uint8Array) => void) =>
       session.start(
-        target,
+        saved,
         { cols: term.cols, rows: term.rows },
         onOutput,
         emit,
@@ -105,12 +109,6 @@ export function TerminalView({ target, onEvent, onNotice }: Props) {
       term.unicode.activeVersion = "11"
       term.loadAddon(new WebLinksAddon(openLink, { hover, leave }))
       term.open(element)
-      if (hasFastWebgl()) {
-        const webgl = new WebglAddon()
-        // Contexte perdu (veille, pilote) : xterm revient de lui-même au rendu classique.
-        webgl.onContextLoss(() => webgl.dispose())
-        term.loadAddon(webgl)
-      }
       fit.fit()
 
       const copy = () => {
@@ -155,16 +153,20 @@ export function TerminalView({ target, onEvent, onNotice }: Props) {
 
       term.onData((data) => session.send(data))
       term.onResize(({ cols, rows }) => session.resize(cols, rows))
-      const observer = new ResizeObserver(() => fit.fit())
+      const observer = new ResizeObserver(() => {
+        // Masqué, le terminal n'a pas de taille : garder la dernière.
+        if (element.clientWidth > 0) fit.fit()
+      })
       observer.observe(element)
       terminal.current = term
+      fitted.current = fit
+      setReady(true)
       dispose = () => {
         observer.disconnect()
         term.dispose()
         terminal.current = null
       }
 
-      term.focus()
       begin(session, term, (data) =>
         term.write(data, () => {
           session.displayed(data.length)
@@ -181,9 +183,26 @@ export function TerminalView({ target, onEvent, onNotice }: Props) {
     }
   }, [])
 
+  useEffect(() => {
+    const term = terminal.current
+    if (!active || !ready || !term) return
+    fitted.current?.fit()
+    term.focus()
+    // Chromium limite le nombre de contextes WebGL : seule la session affichée en occupe un.
+    if (!hasFastWebgl()) return
+    const webgl = new WebglAddon()
+    // Contexte perdu (veille, pilote) : xterm revient de lui-même au rendu classique.
+    webgl.onContextLoss(() => webgl.dispose())
+    term.loadAddon(webgl)
+    return () => webgl.dispose()
+  }, [active, ready])
+
   return (
-    <div className="relative min-h-0 flex-1">
-      <div className="absolute inset-0 pt-2 pl-3" data-testid="terminal">
+    <div className={active ? "relative min-h-0 flex-1" : "hidden"}>
+      <div
+        className="absolute inset-0 pt-2 pl-3"
+        data-testid={active ? "terminal" : undefined}
+      >
         <div className="size-full" ref={container} />
       </div>
       {link && (

@@ -10,6 +10,7 @@ Console SSH pour Windows : Rust (Tauri 2, russh), React, coss ui, xterm.js.
 | Dossier | Rôle |
 |---|---|
 | `crates/jackin-core` | SSH, authentification, tunnels, liens. Sans interface, testable partout |
+| `crates/jackin-store` | Sessions enregistrées, import MobaXterm |
 | `src-tauri` | Fenêtre, commandes, mises à jour |
 | `src` | Interface React |
 | `e2e` | Tests de l'interface dans un navigateur, backend simulé |
@@ -23,6 +24,13 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | `npm run check` | Format, lint et types |
 | `npm test`, `npm run e2e` | Tests de l'interface |
 | `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux |
+
+## Données sur le PC
+
+| Donnée | Emplacement |
+|---|---|
+| Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak` |
+| Mots de passe et passphrases retenus | Gestionnaire d'identification Windows, service « JackIn » |
 
 ## Publier une version
 

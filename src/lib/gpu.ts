@@ -2,7 +2,7 @@
  * Vrai seulement avec une carte graphique : émulé par le processeur (bureau à distance, machine
  * virtuelle), WebGL est bien plus lent que le rendu classique du terminal.
  */
-export function hasFastWebgl() {
+function detect() {
   const gl = document
     .createElement("canvas")
     .getContext("webgl2", { failIfMajorPerformanceCaveat: true })
@@ -13,4 +13,11 @@ export function hasFastWebgl() {
   )
   gl.getExtension("WEBGL_lose_context")?.loseContext()
   return !/swiftshader|basic render|llvmpipe|software/i.test(renderer)
+}
+
+let known: boolean | undefined
+
+export const hasFastWebgl = () => {
+  known ??= detect()
+  return known
 }

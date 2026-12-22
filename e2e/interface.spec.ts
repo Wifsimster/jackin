@@ -7,6 +7,7 @@ declare global {
     clipboard: string
     output: (text: string) => void
     emit: (event: unknown) => void
+    saved: Record<string, unknown>[]
   }
 }
 
@@ -16,6 +17,7 @@ async function fakeBackend(page: Page) {
     type FakeChannel = { onmessage: (message: unknown) => void }
     window.calls = []
     window.clipboard = ""
+    window.saved = []
     let callback = 0
     const invoke = async (command: string, args: Record<string, unknown>) => {
       window.calls.push({ command, args })
@@ -27,6 +29,41 @@ async function fakeBackend(page: Page) {
             )
           window.emit = (event) => (args.events as FakeChannel).onmessage(event)
           return null
+        case "list_sessions":
+          return structuredClone(window.saved)
+        case "save_session": {
+          const session = structuredClone(args.session) as { id: string }
+          session.id ||= `s${window.calls.length}`
+          window.saved = [
+            ...window.saved.filter((s) => s.id !== session.id),
+            session,
+          ]
+          return session
+        }
+        case "delete_session":
+          window.saved = window.saved.filter((s) => s.id !== args.id)
+          return null
+        case "pick_import":
+          return "C:\\Users\\bob\\Documents\\MobaXterm.mxtsessions"
+        case "import_sessions":
+          window.saved.push(
+            ...[
+              ["web10", ["Prod", "Web"], "root"],
+              ["web2", ["Prod", "Web"], "root"],
+              ["base de données", ["Prod"], ""],
+              ["labo", ["Tests"], "bob"],
+            ].map(([name, folder, user], index) => ({
+              id: `m${index}`,
+              name,
+              folder,
+              host: `10.0.0.${index + 1}`,
+              port: 22,
+              user,
+              auth: { kind: "password" },
+              jumps: [],
+            })),
+          )
+          return { added: 4, known: 1, skipped: { RDP: 2 } }
         case "default_key":
           return "C:\\Users\\bob\\.ssh\\id_ed25519"
         case "read_clipboard":
@@ -81,7 +118,9 @@ async function connect(page: Page) {
   await page.getByRole("button", { name: "Se connecter" }).click()
   await page.waitForFunction(() => "emit" in window)
   await page.evaluate(() => window.emit({ type: "connected" }))
-  await expect(page.getByText("bob@demo-web:2222")).toBeVisible()
+  await expect(
+    page.getByRole("contentinfo").getByText("bob@demo-web:2222"),
+  ).toBeVisible()
 }
 
 /** Position d'une cellule du terminal, ligne et colonne à partir de 0. */
@@ -90,7 +129,7 @@ async function cell(page: Page, row: number, column: number) {
   if (!box) throw new Error("terminal absent")
   const size = await page.evaluate(() => {
     const start = window.calls.find((c) => c.command === "start_session")
-    return start?.args.request as { cols: number; rows: number }
+    return start?.args as { cols: number; rows: number }
   })
   return {
     x: box.x + (box.width / size.cols) * (column + 0.5),
@@ -107,26 +146,50 @@ async function select(page: Page, row: number, from: number, to: number) {
   await page.mouse.up()
 }
 
-test("connexion, empreinte et saisie", async ({ page }) => {
+const answers = (page: Page) =>
+  page.evaluate(() =>
+    window.calls
+      .filter((c) => c.command === "answer_prompt")
+      .map((c) => c.args),
+  )
+const started = (page: Page) =>
+  page.evaluate(() =>
+    window.calls
+      .filter((c) => c.command === "start_session")
+      .map((c) => (c.args.session as { host: string }).host),
+  )
+
+test("connexion, empreinte, passphrase et saisie", async ({ page }) => {
   await fakeBackend(page)
-  await expect(page.getByLabel("Clé privée")).toHaveValue(/id_ed25519$/)
+  await expect(page.getByLabel("Clé privée", { exact: true })).toHaveValue(
+    /id_ed25519$/,
+  )
   await page.screenshot({ path: "test-results/formulaire.png" })
   await page.getByLabel("Serveur").fill("bob@demo-web:2222")
-  await page.getByRole("radio", { name: "Mot de passe" }).click()
-  await page.getByRole("textbox", { name: "Mot de passe" }).fill("s3cret")
+  await page.getByLabel("Dossier").fill("Prod / Web")
+  await page.getByRole("button", { name: "Passer par un bastion" }).click()
+  await page.getByLabel("Bastion 1", { exact: true }).fill("saut@bastion")
+  await page.getByLabel("Authentification du bastion 1").selectOption("agent")
   await page.getByRole("button", { name: "Se connecter" }).click()
   await page.waitForFunction(() => "emit" in window)
-  const request = await page.evaluate(
-    () => window.calls.find((c) => c.command === "start_session")?.args.request,
+  const session = await page.evaluate(
+    () => window.calls.find((c) => c.command === "start_session")?.args.session,
   )
-  expect(request).toMatchObject({
+  expect(session).toMatchObject({
     host: "demo-web",
     port: 2222,
     user: "bob",
-    auth: { kind: "password", password: "s3cret" },
+    folder: ["Prod", "Web"],
+    auth: { kind: "key", path: "C:\\Users\\bob\\.ssh\\id_ed25519" },
+    jumps: [
+      { host: "bastion", port: 22, user: "saut", auth: { kind: "agent" } },
+    ],
   })
-  const stored = await page.evaluate(() => JSON.stringify(localStorage))
-  expect(stored).not.toContain("s3cret")
+  // Enregistrée sans rien demander, dans un dossier déplié.
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  await expect(
+    saved.getByRole("button", { name: "bob@demo-web:2222", exact: true }),
+  ).toBeVisible()
 
   await page.evaluate(() =>
     window.emit({
@@ -143,25 +206,114 @@ test("connexion, empreinte et saisie", async ({ page }) => {
   await page.waitForTimeout(300)
   await page.screenshot({ path: "test-results/empreinte.png" })
   await page.getByRole("button", { name: "Faire confiance" }).click()
-  const answer = await page.evaluate(
-    () => window.calls.find((c) => c.command === "answer_prompt")?.args,
-  )
-  expect(answer).toEqual({ id: 5, answers: [] })
 
+  const secret = { type: "secret", label: "Passphrase de id_ed25519" }
+  await page.evaluate(
+    (event) => window.emit({ ...event, id: 6, refused: false }),
+    secret,
+  )
+  await page.getByLabel("Passphrase de id_ed25519").fill("raté")
+  await page.keyboard.press("Enter")
+  await page.evaluate(
+    (event) => window.emit({ ...event, id: 7, refused: true }),
+    secret,
+  )
+  await expect(page.getByText("Ce n'est pas le bon")).toBeVisible()
+  await expect(page.getByLabel("Passphrase de id_ed25519")).toHaveValue("")
+  await page.getByLabel("Passphrase de id_ed25519").fill("s3cret")
+  await page.getByRole("checkbox", { name: "Retenir" }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/passphrase.png" })
+  await page.getByRole("button", { name: "Valider" }).click()
+  expect(await answers(page)).toEqual([
+    { id: 5, answers: [], remember: false },
+    { id: 6, answers: ["raté"], remember: false },
+    { id: 7, answers: ["s3cret"], remember: true },
+  ])
+  const stored = await page.evaluate(() => JSON.stringify(localStorage))
+  expect(stored).not.toContain("s3cret")
+
+  // Le terminal reprend le clavier dès que le dialogue se ferme.
   await page.evaluate(() => window.emit({ type: "connected" }))
-  await page.locator(".xterm-screen").click()
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
   await page.keyboard.type("ls -l")
   await page.keyboard.press("Enter")
   await expect.poll(() => sent(page)).toBe("ls -l\r")
 })
 
-test("un échec ramène au formulaire avec le message", async ({ page }) => {
+test("une session en échec se corrige et se relance", async ({ page }) => {
   await connect(page)
   await page.evaluate(() =>
     window.emit({ type: "failed", message: "Authentification refusée" }),
   )
   await expect(page.getByRole("alert")).toHaveText("Authentification refusée")
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/echec.png" })
+  await page.getByRole("button", { name: "Modifier la session" }).click()
   await expect(page.getByLabel("Serveur")).toHaveValue("demo-web")
+  await page.getByLabel("Serveur").fill("demo-api")
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await expect.poll(() => started(page)).toEqual(["demo-web", "demo-api"])
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  await expect(open.getByRole("listitem")).toHaveCount(1)
+})
+
+test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  await expect(
+    page.getByText("4 sessions importées · 1 déjà présente · ignorées : 2 RDP"),
+  ).toBeVisible()
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  await expect(saved.getByText("web2")).toBeHidden()
+  await saved.getByRole("button", { name: "Prod" }).click()
+  await saved.getByRole("button", { name: "Web", exact: true }).click()
+
+  await saved.getByRole("button", { name: /^web2/ }).click()
+  await page.waitForFunction(() => "emit" in window)
+  await page.evaluate(() => {
+    window.emit({ type: "connected" })
+    window.output("première session")
+  })
+  await saved.getByRole("button", { name: /^web10/ }).click()
+  await expect.poll(() => started(page)).toHaveLength(2)
+  await page.evaluate(() => {
+    window.emit({ type: "connected" })
+    window.output("deuxième session")
+  })
+  await expect(page.locator(".xterm-rows:visible")).toContainText("deuxième")
+  await expect(open.getByRole("listitem")).toHaveCount(2)
+
+  // Un clic sur une session déjà ouverte y revient au lieu d'en ouvrir une autre.
+  await saved.getByRole("button", { name: /^web2/ }).click()
+  await expect(page.locator(".xterm-rows:visible")).toContainText("première")
+  await expect(page.locator(".xterm-helper-textarea:visible")).toBeFocused()
+  expect(await started(page)).toEqual(["10.0.0.2", "10.0.0.1"])
+
+  await saved.getByRole("button", { name: /^web2/ }).click({ button: "right" })
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/sessions.png" })
+  await page.getByRole("menuitem", { name: /nouvelle session/ }).click()
+  await expect(open.getByRole("listitem")).toHaveCount(3)
+
+  // Sans utilisateur dans l'export, il est demandé avant de se connecter.
+  await page.getByLabel("Rechercher une session").fill("donnees")
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Serveur")).toHaveValue("10.0.0.3")
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await expect(page.getByRole("alert")).toHaveText("Il manque l'utilisateur")
+
+  const first = open.getByRole("button", { name: "Connectée web2" })
+  await first.click({ button: "middle" })
+  await expect(open.getByRole("listitem")).toHaveCount(2)
+
+  await saved.getByRole("button", { name: "Tests" }).click()
+  await saved.getByRole("button", { name: /^labo/ }).click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Supprimer" }).click()
+  await page.getByRole("button", { name: "Supprimer" }).click()
+  await expect(saved.getByText("labo")).toBeHidden()
+  expect(await page.evaluate(() => window.saved.length)).toBe(3)
 })
 
 test("copier et coller à la souris et au clavier", async ({ page }) => {

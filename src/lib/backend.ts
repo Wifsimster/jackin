@@ -3,11 +3,17 @@ import { listen } from "@tauri-apps/api/event"
 import { InputQueue } from "@/lib/input-queue"
 
 export type Auth =
-  | { kind: "password"; password: string }
-  | { kind: "key"; path: string; passphrase: string }
-  | { kind: "agent" }
+  { kind: "password" } | { kind: "key"; path: string } | { kind: "agent" }
 
-export type Target = { host: string; port: number; user: string; auth: Auth }
+export type Hop = { host: string; port: number; user: string; auth: Auth }
+
+export type SavedSession = Hop & {
+  /** Vide tant que la session n'est pas enregistrée. */
+  id: string
+  name: string
+  folder: string[]
+  jumps: Hop[]
+}
 
 export type HostKeyPrompt = {
   type: "hostKey"
@@ -27,12 +33,27 @@ export type QuestionsPrompt = {
   questions: { label: string; echo: boolean }[]
 }
 
+export type SecretPrompt = {
+  type: "secret"
+  id: number
+  label: string
+  refused: boolean
+}
+
+export type Prompt = HostKeyPrompt | QuestionsPrompt | SecretPrompt
+
 export type SessionEvent =
-  | HostKeyPrompt
-  | QuestionsPrompt
+  | Prompt
+  | { type: "notice"; message: string }
   | { type: "connected" }
   | { type: "failed"; message: string }
   | { type: "closed"; status: number | null }
+
+export type ImportReport = {
+  added: number
+  known: number
+  skipped: Record<string, number>
+}
 
 export type Measures = {
   version: string
@@ -52,7 +73,7 @@ export class Session {
   )
 
   start(
-    target: Target,
+    session: SavedSession,
     size: { cols: number; rows: number },
     onOutput: (data: Uint8Array) => void,
     onEvent: (event: SessionEvent) => void,
@@ -63,7 +84,8 @@ export class Session {
     const events = new Channel<SessionEvent>(onEvent)
     return invoke("start_session", {
       id: this.id,
-      request: { ...target, ...size },
+      session,
+      ...size,
       output,
       events,
     })
@@ -95,8 +117,19 @@ export class Session {
 }
 
 /** `null` refuse ou annule. */
-export const answerPrompt = (id: number, answers: string[] | null) =>
-  invoke("answer_prompt", { id, answers })
+export const answerPrompt = (
+  id: number,
+  answers: string[] | null,
+  remember = false,
+) => invoke("answer_prompt", { id, answers, remember })
+
+export const listSessions = () => invoke<SavedSession[]>("list_sessions")
+export const saveSession = (session: SavedSession) =>
+  invoke<SavedSession>("save_session", { session })
+export const deleteSession = (id: string) => invoke("delete_session", { id })
+export const pickImport = () => invoke<string | null>("pick_import")
+export const importSessions = (path: string) =>
+  invoke<ImportReport>("import_sessions", { path })
 
 export const readClipboard = () => invoke<string>("read_clipboard")
 export const writeClipboard = (text: string) =>

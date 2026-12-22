@@ -1,10 +1,13 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use russh::{
     MethodKind, MethodSet,
     client::{AuthResult, Handle, KeyboardInteractiveAuthResponse as Kbd},
     keys::{
-        Algorithm, HashAlg, PrivateKeyWithHashAlg,
+        Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg,
         agent::{
             AgentIdentity,
             client::{AgentClient, AgentStream},
@@ -14,16 +17,14 @@ use russh::{
 };
 use zeroize::Zeroizing;
 
-use crate::{Error, Prompter, Question, Questions, session::Client};
+use crate::{Error, Hop, Prompter, Question, Questions, Secret, session::Client};
 
 const MAX_ROUNDS: usize = 3;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Auth {
-    Password(Zeroizing<String>),
-    Key {
-        path: PathBuf,
-        passphrase: Option<Zeroizing<String>>,
-    },
+    Password,
+    Key { path: PathBuf },
     Agent,
 }
 
@@ -50,62 +51,96 @@ impl From<AuthResult> for Next {
 
 pub(crate) async fn authenticate(
     handle: &mut Handle<Client>,
-    user: &str,
-    auth: Auth,
+    hop: &Hop,
     prompter: &dyn Prompter,
 ) -> Result<(), Error> {
-    let (first, password) = match auth {
-        Auth::Password(password) => {
-            let result = handle
-                .authenticate_password(user, password.as_str())
-                .await?;
-            (result.into(), Some(password))
-        }
-        Auth::Key { path, passphrase } => (with_key(handle, user, path, passphrase).await?, None),
-        Auth::Agent => (with_agent(handle, user).await?, None),
+    let user = hop.user.as_str();
+    let rejected = || Error::AuthRejected(format!("{user}@{}", hop.host));
+    let first = match &hop.auth {
+        Auth::Password => with_password(handle, hop, prompter).await?,
+        Auth::Key { path } => with_key(handle, user, path, prompter).await?,
+        Auth::Agent => with_agent(handle, user).await?,
     };
-
-    let (mut methods, partial) = match first {
+    let mut methods = match first {
         Next::Done => return Ok(()),
-        Next::More { methods, partial } => (methods, partial),
+        Next::More {
+            methods,
+            partial: true,
+        } => methods,
+        Next::More { .. } => return Err(rejected()),
     };
-    // Sans étape validée, une clé refusée reste un refus. Un mot de passe peut en revanche être
-    // attendu par keyboard-interactive, comme sur beaucoup de serveurs configurés avec PAM.
-    if !partial && password.is_none() {
-        return Err(Error::AuthRejected);
-    }
-    // Ne jamais renvoyer en silence un mot de passe déjà accepté : la suite est un second facteur.
-    let mut reusable = password.filter(|_| !partial);
 
-    for _ in 0..MAX_ROUNDS {
+    // Première étape acceptée : le serveur exige un second facteur.
+    for attempt in 0..MAX_ROUNDS {
         let next = if methods.contains(&MethodKind::KeyboardInteractive) {
-            keyboard_interactive(handle, user, reusable.take(), prompter).await?
-        } else if partial && methods.contains(&MethodKind::Password) {
-            let answers = prompter
-                .answer(Questions {
-                    title: "Mot de passe".into(),
-                    instructions: String::new(),
-                    questions: vec![Question {
-                        label: format!("Mot de passe de {user}"),
-                        echo: false,
-                    }],
-                })
-                .await
-                .ok_or(Error::AuthCancelled)?;
-            let password = Zeroizing::new(answers.into_iter().next().unwrap_or_default());
+            keyboard_interactive(handle, user, None, prompter).await?
+        } else if methods.contains(&MethodKind::Password) {
+            let password = ask_password(hop, attempt > 0, prompter).await?;
             handle
                 .authenticate_password(user, password.as_str())
                 .await?
                 .into()
         } else {
-            return Err(Error::AuthRejected);
+            return Err(rejected());
         };
         match next {
             Next::Done => return Ok(()),
             Next::More { methods: left, .. } => methods = left,
         }
     }
-    Err(Error::AuthRejected)
+    Err(rejected())
+}
+
+async fn ask_password(
+    hop: &Hop,
+    refused: bool,
+    prompter: &dyn Prompter,
+) -> Result<Zeroizing<String>, Error> {
+    prompter
+        .secret(
+            Secret::Password {
+                user: hop.user.clone(),
+                host: hop.host.clone(),
+                port: hop.port,
+            },
+            refused,
+        )
+        .await
+        .ok_or(Error::AuthCancelled)
+}
+
+async fn with_password(
+    handle: &mut Handle<Client>,
+    hop: &Hop,
+    prompter: &dyn Prompter,
+) -> Result<Next, Error> {
+    let user = hop.user.as_str();
+    // Demande d'abord ce que le serveur accepte : inutile de réclamer un mot de passe sinon.
+    let mut last: Next = handle.authenticate_none(user).await?.into();
+    for attempt in 0..MAX_ROUNDS {
+        let Next::More {
+            methods,
+            partial: false,
+        } = &last
+        else {
+            break;
+        };
+        let direct = methods.contains(&MethodKind::Password);
+        // Beaucoup de serveurs configurés avec PAM n'acceptent le mot de passe que par là.
+        if !direct && !methods.contains(&MethodKind::KeyboardInteractive) {
+            break;
+        }
+        let password = ask_password(hop, attempt > 0, prompter).await?;
+        last = if direct {
+            handle
+                .authenticate_password(user, password.as_str())
+                .await?
+                .into()
+        } else {
+            keyboard_interactive(handle, user, Some(password), prompter).await?
+        };
+    }
+    Ok(last)
 }
 
 async fn keyboard_interactive(
@@ -177,31 +212,62 @@ fn asks_password(prompt: &str) -> bool {
 async fn with_key(
     handle: &mut Handle<Client>,
     user: &str,
-    path: PathBuf,
-    passphrase: Option<Zeroizing<String>>,
+    path: &Path,
+    prompter: &dyn Prompter,
 ) -> Result<Next, Error> {
-    let shown = path.display().to_string();
-    // Le déchiffrement d'une clé est volontairement lent : hors du fil asynchrone.
-    let key = tokio::task::spawn_blocking(move || {
-        load_secret_key(path, passphrase.as_ref().map(|p| p.as_str()))
-    })
-    .await
-    .map_err(|e| Error::PrivateKey {
-        path: shown.clone(),
-        reason: e.to_string(),
-    })?
-    .map_err(|e| match e {
-        russh::keys::Error::KeyIsEncrypted => Error::PassphraseRequired,
-        other => Error::PrivateKey {
-            path: shown,
-            reason: other.to_string(),
-        },
-    })?;
+    let mut loaded = load_key(path, None).await?;
+    if matches!(loaded, Err(russh::keys::Error::KeyIsEncrypted)) {
+        for attempt in 0..MAX_ROUNDS {
+            let secret = Secret::Passphrase { path: path.into() };
+            let passphrase = prompter
+                .secret(secret, attempt > 0)
+                .await
+                .ok_or(Error::AuthCancelled)?;
+            loaded = load_key(path, Some(passphrase)).await?;
+            if loaded.is_ok() {
+                break;
+            }
+        }
+    }
+    let key = loaded.map_err(|e| unreadable(path, &e))?;
     let hash = rsa_hash(handle, &key.algorithm()).await?;
     Ok(handle
         .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
         .await?
         .into())
+}
+
+fn unreadable(path: &Path, reason: &dyn std::fmt::Display) -> Error {
+    Error::PrivateKey {
+        path: path.display().to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+/// Le déchiffrement d'une clé est volontairement lent : il se fait hors du fil asynchrone.
+async fn load_key(
+    path: &Path,
+    passphrase: Option<Zeroizing<String>>,
+) -> Result<Result<PrivateKey, russh::keys::Error>, Error> {
+    let owned = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        // russh signale une clé PuTTY protégée par une autre erreur que les clés OpenSSH.
+        if passphrase.is_none() && std::fs::read(&owned).is_ok_and(|key| is_locked_ppk(&key)) {
+            return Err(russh::keys::Error::KeyIsEncrypted);
+        }
+        load_secret_key(owned, passphrase.as_ref().map(|p| p.as_str()))
+    })
+    .await
+    .map_err(|e| unreadable(path, &e))
+}
+
+fn is_locked_ppk(key: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(key);
+    text.trim_start().starts_with("PuTTY-User-Key-File-")
+        && text
+            .lines()
+            .filter_map(|line| line.strip_prefix("Encryption:"))
+            .any(|mode| mode.trim() != "none")
 }
 
 async fn rsa_hash(

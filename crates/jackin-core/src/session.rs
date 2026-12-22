@@ -29,10 +29,19 @@ const MAX_BATCH: usize = 128 * 1024;
 /// Volume envoyé à l'interface sans accusé de traitement avant de suspendre la lecture.
 const HIGH_WATER: usize = 1024 * 1024;
 
-pub struct SessionOptions {
+/// Un serveur à traverser ou à atteindre.
+#[derive(Debug, Clone)]
+pub struct Hop {
     pub host: String,
     pub port: u16,
     pub user: String,
+    pub auth: Auth,
+}
+
+pub struct SessionOptions {
+    /// Bastions, dans l'ordre où les traverser.
+    pub jumps: Vec<Hop>,
+    pub target: Hop,
     pub known_hosts: PathBuf,
 }
 
@@ -93,40 +102,59 @@ impl client::Handler for Client {
 
 pub struct Session {
     handle: Arc<Handle<Client>>,
+    /// Les bastions portent la connexion : les abandonner la couperait.
+    _jumps: Vec<Handle<Client>>,
 }
 
 impl Session {
     pub async fn connect(
         options: SessionOptions,
-        auth: Auth,
         prompter: Arc<dyn Prompter>,
     ) -> Result<Self, Error> {
-        let address = format!("{}:{}", options.host, options.port);
-        let stream = timeout(
-            CONNECT_TIMEOUT,
-            TcpStream::connect((options.host.as_str(), options.port)),
-        )
-        .await
-        .map_err(|_| Error::Timeout(address.clone()))?
-        .map_err(|source| Error::Connect { address, source })?;
-        // Sans cela, chaque frappe peut attendre l'accusé TCP de la précédente.
-        let _ = stream.set_nodelay(true);
-
-        let config = client::Config {
+        let config = Arc::new(client::Config {
             keepalive_interval: Some(Duration::from_secs(30)),
             preferred: Preferred::default(),
             ..Default::default()
-        };
-        let client = Client {
-            host: options.host,
-            port: options.port,
-            known_hosts: options.known_hosts,
-            prompter: prompter.clone(),
-        };
-        let mut handle = client::connect_stream(Arc::new(config), stream, client).await?;
-        authenticate(&mut handle, &options.user, auth, prompter.as_ref()).await?;
+        });
+        let mut route: Vec<(String, Handle<Client>)> = Vec::new();
+        for hop in options.jumps.iter().chain([&options.target]) {
+            let address = format!("{}:{}", hop.host, hop.port);
+            let client = Client {
+                host: hop.host.clone(),
+                port: hop.port,
+                known_hosts: options.known_hosts.clone(),
+                prompter: prompter.clone(),
+            };
+            let mut handle = if let Some((jump, previous)) = route.last() {
+                let channel = timeout(
+                    CONNECT_TIMEOUT,
+                    previous.channel_open_direct_tcpip(
+                        hop.host.clone(),
+                        hop.port.into(),
+                        "127.0.0.1",
+                        0,
+                    ),
+                )
+                .await
+                .map_err(|_| Error::Timeout(address.clone()))?
+                .map_err(|source| Error::Jump {
+                    jump: jump.clone(),
+                    address: address.clone(),
+                    source: Box::new(source),
+                })?;
+                client::connect_stream(config.clone(), channel.into_stream(), client).await?
+            } else {
+                let stream = dial(hop, &address).await?;
+                client::connect_stream(config.clone(), stream, client).await?
+            };
+            authenticate(&mut handle, hop, prompter.as_ref()).await?;
+            route.push((address, handle));
+        }
+        let mut handles: Vec<_> = route.into_iter().map(|(_, handle)| handle).collect();
+        let target = handles.pop().expect("la cible est toujours parcourue");
         Ok(Self {
-            handle: Arc::new(handle),
+            handle: Arc::new(target),
+            _jumps: handles,
         })
     }
 
@@ -160,6 +188,22 @@ impl Session {
             .disconnect(Disconnect::ByApplication, "", "")
             .await;
     }
+}
+
+async fn dial(hop: &Hop, address: &str) -> Result<TcpStream, Error> {
+    let stream = timeout(
+        CONNECT_TIMEOUT,
+        TcpStream::connect((hop.host.as_str(), hop.port)),
+    )
+    .await
+    .map_err(|_| Error::Timeout(address.into()))?
+    .map_err(|source| Error::Connect {
+        address: address.into(),
+        source,
+    })?;
+    // Sans cela, chaque frappe peut attendre l'accusé TCP de la précédente.
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
 }
 
 pub enum Input {
