@@ -47,6 +47,7 @@ import {
   folderKey,
   isFolder,
 } from "@/lib/sessions"
+import { SHORTCUTS } from "@/lib/shortcuts"
 import { useStored } from "@/lib/use-stored"
 
 type Actions = {
@@ -113,6 +114,7 @@ export function Sidebar(props: Props) {
           aria-label="Nouvelle session"
           onClick={() => props.onNew([])}
           size="icon"
+          title={`Nouvelle session (${SHORTCUTS.new})`}
           variant="outline"
         >
           <PlusIcon />

@@ -20,6 +20,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Sessions | Barre latérale de largeur réglable : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
 | Dossiers | Se créent, se renomment, se déplacent et se suppriment ; un dossier vide reste. En supprimer un propose de garder son contenu |
 | Ordre | Une session ou un dossier se glisse à n'importe quelle place, dans n'importe quel dossier. Un dossier jamais rangé à la main reste trié par nom ; dans les autres, les nouveautés vont à la fin |
+| Clavier | Ctrl+K ouvre une palette : sessions ouvertes, sessions enregistrées, actions. Les [raccourcis](#raccourcis) évitent les touches du shell, sauf Ctrl+K |
 | Icônes | Une par session et par dossier, choisie dans une liste fixe. Seul son identifiant est enregistré |
 | MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié |
@@ -53,6 +54,22 @@ Tout est modifiable dans les réglages.
 
 - Un collage de plusieurs lignes demande confirmation.
 - OSC 52 : écriture du presse-papiers autorisée, lecture refusée.
+
+## Raccourcis
+Affichés dans la palette, à côté de chaque action. Modifiables à l'étape 6.
+
+| Touches | Effet |
+|---|---|
+| Ctrl+K | Ouvre ou ferme la palette |
+| Ctrl+Tab, Ctrl+Maj+Tab | Session ouverte suivante, précédente |
+| Ctrl+1 à Ctrl+9 | Session ouverte portant ce numéro, dans l'ordre de la barre latérale |
+| Ctrl+Maj+T | Nouvelle session |
+| Ctrl+Maj+W | Ferme la session affichée |
+| Ctrl+Maj+B | Affiche ou masque la barre latérale |
+
+- Un raccourci n'est jamais envoyé au serveur. Conséquence : Ctrl+K n'efface plus la fin de la ligne dans le shell, et Ctrl+3 à Ctrl+8 n'envoient plus de caractères de contrôle.
+- Les chiffres suivent la position de la touche : sans Maj, même sur un clavier français.
+- Une question ou un menu ouvert garde le clavier. Une question du serveur attend que la palette se ferme.
 
 ## Liens
 - URL détectées dans le texte et liens OSC 8, avec la vraie destination au survol.
@@ -143,7 +160,7 @@ Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import M
 
 1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
 2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.
-3. **Connexions** : groupes, tags, palette Ctrl+K, import `~/.ssh/config`, bastion, tunnels manuels et automatiques.
+3. **Connexions** : groupes, tags, import `~/.ssh/config`, bastion, tunnels manuels et automatiques.
 4. **Clés** : génération Ed25519 et RSA, import PuTTY et PEM, passphrase, agent, installation sur un serveur.
 5. **Moniteur serveur**.
 6. **Réglages** : thèmes, polices, raccourcis, options par connexion, import / export.

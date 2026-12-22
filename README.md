@@ -50,6 +50,21 @@ Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour 
 
 ![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
 
+### Tout faire au clavier
+
+Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. La même fenêtre lance aussi les actions de JackIn et rappelle leurs raccourcis.
+
+| Touches | Effet |
+|---|---|
+| Ctrl+K | Aller à un serveur ou lancer une action |
+| Ctrl+Tab, Ctrl+Maj+Tab | Serveur ouvert suivant, précédent |
+| Ctrl+1 à Ctrl+9 | Serveur ouvert, selon sa place dans la liste |
+| Ctrl+Maj+T | Ajouter un serveur |
+| Ctrl+Maj+W | Fermer le serveur affiché |
+| Ctrl+Maj+B | Afficher ou masquer la liste des serveurs |
+
+![Recherche d'un serveur avec Ctrl+K : les serveurs ouverts, puis ceux qui sont enregistrés](docs/captures/palette.png)
+
 ### Surveiller la santé du serveur
 
 Une barre affiche en direct la charge, la mémoire, le réseau et l'espace disque. Une mesure trop haute passe à l'orange dès 80 %, puis au rouge dès 90 %.
@@ -110,9 +125,9 @@ Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniqu
 
 | Disponible | Prévu | Hors périmètre de la première version |
 |---|---|---|
-| Serveurs, dossiers, icônes et recherche | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
+| Serveurs, dossiers, icônes, recherche et raccourcis clavier | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
 | Import depuis MobaXterm | Reconnexion automatique | Synchronisation entre plusieurs PC |
-| Suivi de la santé du serveur | Réglages : thèmes, polices, raccourcis | Comptes utilisateurs |
+| Suivi de la santé du serveur | Réglages : thèmes, polices, choix des raccourcis | Comptes utilisateurs |
 | Gestion des clés | Export et import des réglages | Versions Mac et Linux |
 | Mises à jour intégrées | Interface en anglais | |
 

@@ -1,8 +1,16 @@
 import {
   ActivityIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   DownloadIcon,
+  FolderPlusIcon,
+  ImportIcon,
   InfoIcon,
+  KeyRoundIcon,
   PanelLeftIcon,
+  PlusIcon,
+  RotateCwIcon,
+  SearchIcon,
   UnplugIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -11,6 +19,7 @@ import { ErrorMessage } from "@/components/error-message"
 import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
 import { KeysView } from "@/components/keys-view"
 import type { MonitorSettings } from "@/components/monitor-bar"
+import { type Action, Palette } from "@/components/palette"
 import {
   ConfirmDialog,
   PromptDialog,
@@ -53,6 +62,7 @@ import {
   sortFolders,
   toItem,
 } from "@/lib/sessions"
+import { SHORTCUTS, type Shortcut, useShortcuts } from "@/lib/shortcuts"
 import { useStored } from "@/lib/use-stored"
 
 /** `form` a sa propre clé : en rouvrir un autre repart d'un formulaire neuf. */
@@ -78,6 +88,7 @@ export function App() {
   const [question, setQuestion] = useState<Question | null>(null)
   const [folderEdit, setFolderEdit] = useState<FolderEdit | null>(null)
   const [about, setAbout] = useState(false)
+  const [palette, setPalette] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
   const [sidebar, setSidebar] = useStored("jackin.sidebar", true)
   const [expanded, setExpanded] = useStored<string[]>("jackin.folders", [])
@@ -104,6 +115,7 @@ export function App() {
 
   const showForm = (session: SavedSession) =>
     setView({ kind: "form", key: nextId.current++, session })
+  const showTab = (id: number) => setView({ kind: "tab", id })
   const patch = (id: number, change: Partial<Tab>) =>
     setTabs((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)))
 
@@ -123,12 +135,12 @@ export function App() {
       prompt: null,
     }
     setTabs((all) => [...all, tab])
-    setView({ kind: "tab", id })
+    showTab(id)
   }
   const open = (session: SavedSession) => {
     const existing = tabs.find((tab) => tab.session.id === session.id)
     if (!existing) return openNew(session)
-    setView({ kind: "tab", id: existing.id })
+    showTab(existing.id)
   }
   const reconnect = (tab: Tab, session: SavedSession) => {
     patch(tab.id, {
@@ -138,7 +150,7 @@ export function App() {
       message: undefined,
       prompt: null,
     })
-    setView({ kind: "tab", id: tab.id })
+    showTab(tab.id)
   }
   /** La session a pu être modifiée depuis son ouverture. */
   const current = (tab: Tab) =>
@@ -149,7 +161,7 @@ export function App() {
     setTabs(left)
     if (view.kind !== "tab" || view.id !== id) return
     const neighbour = left[Math.min(index, left.length - 1)]
-    if (neighbour) setView({ kind: "tab", id: neighbour.id })
+    if (neighbour) showTab(neighbour.id)
     else showForm(emptySession)
   }
 
@@ -275,6 +287,8 @@ export function App() {
     setNotice(parts.join(" · "))
   }
 
+  const startImport = () => void runImport().catch(fail)
+
   const onEvent = (id: number, event: SessionEvent) => {
     switch (event.type) {
       case "notice":
@@ -322,6 +336,93 @@ export function App() {
     patch(active.id, { prompt: null })
   }
 
+  const showKeys = () => setView({ kind: "keys" })
+  const toggleMonitor = () =>
+    setMonitor({ ...monitor, enabled: !monitor.enabled })
+  /** Session ouverte suivante ou précédente, en boucle. */
+  const step = (by: 1 | -1) => {
+    const index = active ? tabs.indexOf(active) : -1
+    // Depuis un autre écran, on entre par la première ou par la dernière.
+    const from = index < 0 && by < 0 ? 0 : index
+    const next = tabs.at((from + by) % tabs.length)
+    if (next) showTab(next.id)
+  }
+  const shortcuts: Record<Shortcut, () => void> = {
+    palette: () => setPalette(!palette),
+    next: () => step(1),
+    previous: () => step(-1),
+    new: () => showForm(emptySession),
+    close: () => active && close(active.id),
+    sidebar: () => setSidebar(!sidebar),
+  }
+  useShortcuts(
+    () => palette || !document.querySelector("[role=dialog], [role=menu]"),
+    (shortcut) => {
+      setPalette(false)
+      if (typeof shortcut === "string") return shortcuts[shortcut]()
+      const tab = tabs[shortcut]
+      if (tab) showTab(tab.id)
+    },
+  )
+  const actions = [
+    {
+      name: "Nouvelle session",
+      Icon: PlusIcon,
+      shortcut: SHORTCUTS.new,
+      run: shortcuts.new,
+    },
+    tabs.length > 1 && {
+      name: "Session suivante",
+      Icon: ArrowDownIcon,
+      shortcut: SHORTCUTS.next,
+      run: shortcuts.next,
+    },
+    tabs.length > 1 && {
+      name: "Session précédente",
+      Icon: ArrowUpIcon,
+      shortcut: SHORTCUTS.previous,
+      run: shortcuts.previous,
+    },
+    active?.status === "ended" && {
+      name: "Reconnecter",
+      Icon: RotateCwIcon,
+      run: () => reconnect(active, current(active)),
+    },
+    active && {
+      name: `${active.status === "connected" ? "Déconnecter" : "Fermer"} ${displayName(active.session)}`,
+      Icon: UnplugIcon,
+      shortcut: SHORTCUTS.close,
+      run: shortcuts.close,
+    },
+    {
+      name: "Nouveau dossier",
+      Icon: FolderPlusIcon,
+      run: () => setFolderEdit({ parent: [] }),
+    },
+    { name: "Clés SSH", Icon: KeyRoundIcon, run: showKeys },
+    {
+      name: "Importer depuis MobaXterm",
+      Icon: ImportIcon,
+      run: startImport,
+    },
+    {
+      name: `${sidebar ? "Masquer" : "Afficher"} la barre latérale`,
+      Icon: PanelLeftIcon,
+      shortcut: SHORTCUTS.sidebar,
+      run: shortcuts.sidebar,
+    },
+    {
+      name: `${monitor.enabled ? "Masquer" : "Afficher"} le moniteur`,
+      Icon: ActivityIcon,
+      run: toggleMonitor,
+    },
+    {
+      name: "À propos et mesures",
+      Icon: InfoIcon,
+      run: () => setAbout(true),
+    },
+  ].filter((action): action is Action => Boolean(action))
+
   return (
     <div className="flex h-full select-none flex-col">
       <div className="flex min-h-0 flex-1">
@@ -342,14 +443,14 @@ export function App() {
                 isOpen ? [...keys, key] : keys.filter((k) => k !== key),
               )
             }
-            onImport={() => void runImport().catch(fail)}
-            onKeys={() => setView({ kind: "keys" })}
+            onImport={startImport}
+            onKeys={showKeys}
             onMove={(moved, drop) => void move(moved, drop).catch(fail)}
             onNew={(folder) => showForm({ ...emptySession, folder })}
             onNewFolder={(parent) => setFolderEdit({ parent })}
             onOpen={open}
             onOpenAgain={openNew}
-            onSelect={(id) => setView({ kind: "tab", id })}
+            onSelect={showTab}
             showsKeys={view.kind === "keys"}
             tabs={tabs}
           />
@@ -376,6 +477,7 @@ export function App() {
                 <TerminalView
                   active={tab === active}
                   attempt={tab.attempt}
+                  focusKey={view}
                   key={tab.id}
                   monitor={monitor}
                   onEvent={(event) => onEvent(tab.id, event)}
@@ -400,8 +502,9 @@ export function App() {
         <Button
           aria-label="Barre latérale"
           aria-pressed={sidebar}
-          onClick={() => setSidebar(!sidebar)}
+          onClick={shortcuts.sidebar}
           size="icon-xs"
+          title={`Barre latérale (${SHORTCUTS.sidebar})`}
           variant="ghost"
         >
           <PanelLeftIcon />
@@ -409,12 +512,25 @@ export function App() {
         <Button
           aria-label="Moniteur"
           aria-pressed={monitor.enabled}
-          onClick={() => setMonitor({ ...monitor, enabled: !monitor.enabled })}
+          onClick={toggleMonitor}
           size="icon-xs"
           title="Moniteur"
           variant="ghost"
         >
           <ActivityIcon className={monitor.enabled ? "text-primary" : ""} />
+        </Button>
+        <Button
+          aria-label="Aller à…"
+          className="text-muted-foreground"
+          onClick={() => setPalette(true)}
+          // Un clic ici ne doit pas retirer le clavier au terminal.
+          onMouseDown={(e) => e.preventDefault()}
+          size="xs"
+          title="Aller à une session, lancer une action"
+          variant="ghost"
+        >
+          <SearchIcon />
+          {SHORTCUTS.palette}
         </Button>
         {active && (
           <>
@@ -447,7 +563,12 @@ export function App() {
           </Button>
         )}
         {active && (
-          <Button onClick={() => close(active.id)} size="xs" variant="ghost">
+          <Button
+            onClick={shortcuts.close}
+            size="xs"
+            title={SHORTCUTS.close}
+            variant="ghost"
+          >
             <UnplugIcon />
             {active.status === "connected" ? "Déconnecter" : "Fermer"}
           </Button>
@@ -462,7 +583,18 @@ export function App() {
         </Button>
       </footer>
 
-      {prompt && <PromptDialog onAnswer={answer} prompt={prompt} />}
+      {palette && (
+        <Palette
+          actions={actions}
+          library={library}
+          onClose={() => setPalette(false)}
+          onOpen={open}
+          onSelect={showTab}
+          tabs={tabs}
+        />
+      )}
+      {/* Une question attend que la palette se ferme : elle prendrait la saisie en cours. */}
+      {prompt && !palette && <PromptDialog onAnswer={answer} prompt={prompt} />}
       {folderEdit && (
         <FolderDialog
           edit={folderEdit}
