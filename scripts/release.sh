@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fait signer l'installeur construit par la CI pour le commit courant de main, puis le publie dans
-# jackin-releases.
+# jackin-releases, puis dans les releases de ce dépôt.
 # Usage : scripts/release.sh "Notes de version"
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,3 +45,7 @@ console.log(JSON.stringify({ version, notes, pub_date: new Date().toISOString(),
 gh release create "v$version" --repo "$releases" --title "JackIn $version" --notes "$notes" \
   "$work/$installer" "$work/latest.json"
 git tag "v$version" && git push origin "v$version"
+
+# Copie pour ceux qui consultent le dépôt du code. Sans latest.json : privé, il ne peut pas servir
+# les mises à jour, que l'application lit dans jackin-releases.
+gh release create "v$version" --verify-tag --title "JackIn $version" --notes "$notes" "$work/$installer"
