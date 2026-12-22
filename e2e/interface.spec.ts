@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Locator, type Page, test } from "@playwright/test"
 
 type Call = { command: string; args: Record<string, unknown> }
 declare global {
@@ -1544,7 +1544,13 @@ test("la barre de titre montre la session et pilote la fenêtre", async ({
 test("le journal s'ouvre depuis À propos", async ({ page }) => {
   await fakeBackend(page)
   await page.getByRole("button", { name: "À propos et mesures" }).click()
-  await page.getByRole("button", { name: "Ouvrir le journal" }).click()
+  const open = page.getByRole("button", { name: "Ouvrir le journal" })
+  // Trop larges pour la fenêtre, les boutons débordaient à gauche.
+  const left = async (item: Locator) => (await item.boundingBox())?.x ?? 0
+  expect(await left(open)).toBeGreaterThanOrEqual(
+    await left(page.locator("dl")),
+  )
+  await open.click()
   await expect
     .poll(() =>
       page.evaluate(() =>

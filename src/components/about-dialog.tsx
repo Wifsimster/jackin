@@ -78,7 +78,7 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
 
   return (
     <Dialog onOpenChange={(open) => !open && props.onClose()} open={props.open}>
-      <DialogPopup closeProps={{ "aria-label": "Fermer" }}>
+      <DialogPopup className="max-w-xl" closeProps={{ "aria-label": "Fermer" }}>
         <DialogHeader>
           <DialogTitle>JackIn {measures?.version}</DialogTitle>
           <DialogDescription>
