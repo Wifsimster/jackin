@@ -417,6 +417,37 @@ test("connexion, empreinte, passphrase et saisie", async ({ page }) => {
   await expect.poll(() => sent(page)).toBe("ls -l\r")
 })
 
+test("après une seule question, le terminal prend le clavier", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  await page.getByLabel("Serveur").fill("bob@demo-web:2222")
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.waitForFunction(() => "emit" in window)
+  await page.evaluate(() =>
+    window.emit({
+      type: "questions",
+      id: 5,
+      title: "",
+      instructions: "",
+      questions: [
+        { label: "Mot de passe", echo: false },
+        { label: "Code", echo: true },
+      ],
+    }),
+  )
+  await expect(page.getByLabel("Mot de passe")).toBeFocused()
+  await page.keyboard.type("s3cret")
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("123456")
+  await page.keyboard.press("Enter")
+  await page.evaluate(() => window.emit({ type: "connected" }))
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+  expect(await answers(page)).toEqual([
+    { id: 5, answers: ["s3cret", "123456"], remember: false },
+  ])
+})
+
 test("une session en échec se corrige et se relance", async ({ page }) => {
   await fakeBackend(page)
   await page.getByLabel("Serveur").fill("bob@demo-web:2222")
@@ -493,6 +524,197 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   await page.getByRole("button", { name: "Supprimer" }).click()
   await expect(saved.getByText("labo")).toBeHidden()
   expect(await page.evaluate(() => window.saved.length)).toBe(3)
+})
+
+test("l'import ne s'affiche que sans session, puis se range dans un menu", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  const button = page.getByRole("button", { name: "Importer depuis MobaXterm" })
+  await expect(button).toBeVisible()
+  await page.screenshot({ path: "test-results/sans-session.png" })
+  await page.getByLabel("Serveur").fill("demo-web")
+  await page.getByLabel("Utilisateur").fill("bob")
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
+  await expect(button).toBeHidden()
+
+  await page.getByRole("button", { name: "Autres actions" }).click()
+  const item = page.getByRole("menuitem", { name: "Importer depuis MobaXterm" })
+  await expect(item).toBeVisible()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/autres-actions.png" })
+  await item.click()
+  await expect(page.getByText(/^4 sessions importées/)).toBeVisible()
+})
+
+/** Quatre sessions importées, dont web2 puis labo ouvertes et connectées. */
+async function openTwo(page: Page) {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  await expect(page.getByText(/^4 sessions importées/)).toBeVisible()
+  for (const [index, name] of ["web2", "labo"].entries()) {
+    await page.keyboard.press("Control+k")
+    await page.getByLabel("Session ou action").fill(name)
+    await page.keyboard.press("Enter")
+    await expect.poll(async () => (await started(page)).length).toBe(index + 1)
+    await page.evaluate(() => window.emit({ type: "connected" }))
+  }
+}
+const shown = (page: Page) =>
+  page
+    .getByRole("region", { name: "Sessions ouvertes" })
+    .locator("[aria-current]")
+const terminalInput = (page: Page) =>
+  page.getByTestId("terminal").locator(".xterm-helper-textarea")
+
+test("Ctrl+K ouvre une session ou lance une action sans la souris", async ({
+  page,
+}) => {
+  await openTwo(page)
+  await expect(terminalInput(page)).toBeFocused()
+
+  await page.keyboard.press("Control+k")
+  const palette = page.getByRole("dialog", { name: "Aller à…" })
+  const search = page.getByLabel("Session ou action")
+  await expect(search).toBeFocused()
+  const open = palette.getByRole("group", { name: "Ouvertes" })
+  await expect(open.getByRole("option")).toHaveCount(2)
+  // Une session ouverte n'est pas proposée deux fois.
+  const saved = palette.getByRole("group", { name: "Enregistrées" })
+  await expect(saved.getByRole("option")).toHaveText([/^web10/, /^base de/])
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/palette.png" })
+
+  // La frappe va à la palette, puis revient au terminal, jamais aux deux.
+  await page.keyboard.type("introuvable")
+  await expect(palette.getByText("Aucun résultat.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(palette).toBeHidden()
+  await expect(terminalInput(page)).toBeFocused()
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+
+  // Le dossier et l'adresse se cherchent aussi, sans accents.
+  await page.keyboard.press("Control+k")
+  await search.fill("prod web 10.0.0.2")
+  await expect(palette.getByRole("option")).toHaveText([/^web2/])
+  await page.keyboard.press("Enter")
+  await expect(shown(page)).toHaveText("web2")
+  await expect(terminalInput(page)).toBeFocused()
+  expect(await started(page)).toEqual(["10.0.0.2", "10.0.0.4"])
+
+  // Même déjà affichée, la session choisie reprend le clavier.
+  await page.getByRole("button", { name: "Prod", exact: true }).focus()
+  await page.keyboard.press("Control+k")
+  await page.keyboard.press("Enter")
+  await expect(terminalInput(page)).toBeFocused()
+
+  // Un dialogue ouvert depuis la palette rend aussi le clavier au terminal.
+  for (const [query, title] of [
+    ["mesures", /^JackIn/],
+    ["dossier", "Nouveau dossier"],
+  ] as const) {
+    await page.keyboard.press("Control+k")
+    await search.fill(query)
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible()
+    // Un dialogue ouvert garde le clavier.
+    await page.keyboard.press("Control+k")
+    await expect(palette).toBeHidden()
+    await page.keyboard.press("Escape")
+    await expect(terminalInput(page)).toBeFocused()
+  }
+
+  await page.keyboard.press("Control+k")
+  await search.fill("cles")
+  await page.keyboard.press("Enter")
+  await expect(
+    page.getByRole("heading", { name: "Clés SSH", exact: true }),
+  ).toBeVisible()
+
+  // Le même raccourci referme la palette ; les autres la remplacent.
+  await page.keyboard.press("Control+k")
+  await expect(palette).toBeVisible()
+  await page.keyboard.press("Control+k")
+  await expect(palette).toBeHidden()
+  await page.keyboard.press("Control+k")
+  await page.keyboard.press("Control+Shift+T")
+  await expect(palette).toBeHidden()
+  await expect(page.getByLabel("Serveur")).toBeFocused()
+})
+
+test("passer d'une session à l'autre au clavier", async ({ page }) => {
+  await openTwo(page)
+  await expect(shown(page)).toHaveText("labo")
+  await page.keyboard.press("Control+Tab")
+  await expect(shown(page)).toHaveText("web2")
+  await expect(terminalInput(page)).toBeFocused()
+  await page.keyboard.press("Control+Shift+Tab")
+  await expect(shown(page)).toHaveText("labo")
+  await page.keyboard.press("Control+1")
+  await expect(shown(page)).toHaveText("web2")
+  // Aucune troisième session : rien ne bouge.
+  await page.keyboard.press("Control+3")
+  await expect(shown(page)).toHaveText("web2")
+
+  await page.keyboard.press("Control+Shift+B")
+  await expect(page.getByRole("navigation")).toBeHidden()
+  await expect(terminalInput(page)).toBeFocused()
+  await page.keyboard.press("Control+Shift+B")
+
+  // Depuis un autre écran, on entre par la dernière ou par la première.
+  await page.keyboard.press("Control+Shift+T")
+  await expect(page.getByLabel("Serveur")).toBeFocused()
+  await page.keyboard.press("Control+Shift+Tab")
+  await expect(shown(page)).toHaveText("labo")
+  await page.keyboard.press("Control+Shift+T")
+  await page.keyboard.press("Control+Tab")
+  await expect(shown(page)).toHaveText("web2")
+
+  // Une touche maintenue ne ferme qu'une session.
+  await page.keyboard.down("Control")
+  await page.keyboard.down("Shift")
+  await page.keyboard.down("W")
+  await page.keyboard.down("W")
+  await page.keyboard.up("W")
+  await page.keyboard.up("Shift")
+  await page.keyboard.up("Control")
+  await expect(shown(page)).toHaveText("labo")
+  await expect(terminalInput(page)).toBeFocused()
+  // Le serveur n'a rien reçu de tout cela.
+  expect(await sent(page)).toBe("")
+})
+
+test("une question du serveur garde le clavier, et attend la palette", async ({
+  page,
+}) => {
+  await openTwo(page)
+  const palette = page.getByRole("dialog", { name: "Aller à…" })
+  const secret = page.getByLabel("Mot de passe de bob@labo")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("web")
+  await page.evaluate(() =>
+    window.emit({
+      type: "secret",
+      id: 9,
+      label: "Mot de passe de bob@labo",
+      refused: false,
+    }),
+  )
+  await page.keyboard.type("10")
+  await expect(page.getByLabel("Session ou action")).toHaveValue("web10")
+  await expect(secret).toBeHidden()
+  await page.keyboard.press("Escape")
+  await expect(secret).toBeFocused()
+
+  await page.keyboard.press("Control+k")
+  await page.keyboard.press("Control+Tab")
+  await expect(palette).toBeHidden()
+  await expect(secret).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(secret).toBeHidden()
+  await expect(shown(page)).toHaveText("labo")
+  await expect(terminalInput(page)).toBeFocused()
 })
 
 test("créer, renommer, déplacer et supprimer des dossiers", async ({

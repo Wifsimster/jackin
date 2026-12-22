@@ -21,6 +21,11 @@ import {
   type SessionEvent,
 } from "@/lib/backend"
 
+/*
+ * Sans `autoFocus` : le dialogue prend lui-même le clavier pour son premier champ. Il retient ainsi
+ * qui l'avait, et le rend au terminal en se fermant.
+ */
+
 /** `null` refuse ou annule. */
 type OnAnswer = (answers: string[] | null, remember?: boolean) => void
 
@@ -232,7 +237,6 @@ function QuestionsDialog(props: {
                 <FieldLabel>{question.label.trim()}</FieldLabel>
                 <Input
                   autoComplete="off"
-                  autoFocus={index === 0}
                   name={`q${index}`}
                   type={question.echo ? "text" : "password"}
                 />
@@ -278,12 +282,7 @@ function SecretDialog(props: {
           <DialogPanel className="flex flex-col gap-4">
             <Field>
               <FieldLabel className="break-all">{prompt.label}</FieldLabel>
-              <Input
-                autoComplete="off"
-                autoFocus
-                name="secret"
-                type="password"
-              />
+              <Input autoComplete="off" name="secret" type="password" />
             </Field>
             {/* biome-ignore lint/a11y/noLabelWithoutControl: la case est dans le libellé */}
             <label className="flex items-center gap-2 text-sm">

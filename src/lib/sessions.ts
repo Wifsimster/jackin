@@ -44,19 +44,24 @@ export const isInside = (path: string[], folder: string[]) =>
 export const rebase = (path: string[], from: string[], to: string[]) =>
   isInside(path, from) ? [...to, ...path.slice(from.length)] : path
 
-/** Chaque mot doit se trouver dans le nom, l'adresse ou le dossier. */
+/** Chaque mot cherché doit se trouver dans l'un des textes, sans tenir compte des accents. */
+export function matches(texts: string[], query: string) {
+  const text = plain(texts.join(" "))
+  return plain(query)
+    .split(/\s+/)
+    .every((word) => text.includes(word))
+}
+
+/** Garde ce dont le nom, l'adresse ou le dossier correspond. */
 export function filterLibrary(library: Library, query: string): Library {
-  const words = plain(query).split(/\s+/).filter(Boolean)
-  const matches = (texts: string[]) => {
-    const text = plain(texts.join(" "))
-    return words.every((word) => text.includes(word))
-  }
   const sessions = library.sessions.filter((session) =>
-    matches([session.name, address(session), ...session.folder]),
+    matches([session.name, address(session), ...session.folder], query),
   )
   const shown = [
     ...sessions.map((session) => session.folder),
-    ...library.folders.map((f) => f.path).filter(matches),
+    ...library.folders
+      .map((folder) => folder.path)
+      .filter((path) => matches(path, query)),
   ]
   const folders = library.folders.filter((folder) =>
     shown.some((path) => isInside(path, folder.path)),
@@ -110,6 +115,12 @@ export function buildTree({ folders, sessions }: Library): Folder {
   sort(root)
   return root
 }
+
+/** Toutes les sessions, dans l'ordre affiché. */
+export const listSessions = (folder: Folder): SavedSession[] =>
+  folder.entries.flatMap((entry) =>
+    isFolder(entry) ? listSessions(entry) : [entry],
+  )
 
 /** Où un élément est lâché : à côté d'un autre, ou sur le dossier, sans place précise. */
 export type Drop = {

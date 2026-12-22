@@ -40,7 +40,7 @@ JackIn s'adresse aux personnes qui interviennent chaque jour sur des serveurs de
 
 Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « Se connecter » l'enregistre au passage.
 
-Vous venez de MobaXterm ? Le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion.
+Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », en bas de la barre latérale.
 
 ![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)
 
@@ -49,6 +49,21 @@ Vous venez de MobaXterm ? Le bouton « Importer depuis MobaXterm » reprend vos 
 Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour le repérer d'un coup d'œil. Glissez un serveur ou un dossier à la souris pour le mettre où vous voulez. La recherche retrouve un serveur en quelques lettres.
 
 ![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
+
+### Tout faire au clavier
+
+Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. La même fenêtre lance aussi les actions de JackIn et rappelle leurs raccourcis.
+
+| Touches | Effet |
+|---|---|
+| Ctrl+K | Aller à un serveur ou lancer une action |
+| Ctrl+Tab, Ctrl+Maj+Tab | Serveur ouvert suivant, précédent |
+| Ctrl+1 à Ctrl+9 | Serveur ouvert, selon sa place dans la liste |
+| Ctrl+Maj+T | Ajouter un serveur |
+| Ctrl+Maj+W | Fermer le serveur affiché |
+| Ctrl+Maj+B | Afficher ou masquer la liste des serveurs |
+
+![Recherche d'un serveur avec Ctrl+K : les serveurs ouverts, puis ceux qui sont enregistrés](docs/captures/palette.png)
 
 ### Surveiller la santé du serveur
 
@@ -110,9 +125,9 @@ Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniqu
 
 | Disponible | Prévu | Hors périmètre de la première version |
 |---|---|---|
-| Serveurs, dossiers, icônes et recherche | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
+| Serveurs, dossiers, icônes, recherche et raccourcis clavier | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
 | Import depuis MobaXterm | Reconnexion automatique | Synchronisation entre plusieurs PC |
-| Suivi de la santé du serveur | Réglages : thèmes, polices, raccourcis | Comptes utilisateurs |
+| Suivi de la santé du serveur | Réglages : thèmes, polices, choix des raccourcis | Comptes utilisateurs |
 | Gestion des clés | Export et import des réglages | Versions Mac et Linux |
 | Mises à jour intégrées | Interface en anglais | |
 

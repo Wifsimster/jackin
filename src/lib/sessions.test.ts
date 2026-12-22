@@ -15,6 +15,7 @@ import {
   folderKeys,
   fromDraft,
   isFolder,
+  listSessions,
   orderAfter,
   rebaseKeys,
   toDraft,
@@ -69,6 +70,22 @@ test("l'arbre suit les dossiers et trie les nombres", () => {
   expect(folderKeys(["Prod", "Données"])).toEqual([
     prod.key,
     inside(prod, "Données").key,
+  ])
+})
+
+test("les sessions se listent dans l'ordre de l'arbre", () => {
+  const tree = buildTree({
+    folders: [folder("Prod"), folder("Vide")],
+    sessions: [
+      session("accueil"),
+      session("web10", ["Prod"]),
+      session("web2", ["Prod"]),
+    ],
+  })
+  expect(listSessions(tree).map(displayName)).toEqual([
+    "web2",
+    "web10",
+    "accueil",
   ])
 })
 

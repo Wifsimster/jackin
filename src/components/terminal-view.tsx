@@ -56,6 +56,8 @@ type Props = {
   attempt: number
   /** Une session en arrière-plan reste connectée, sans être dessinée. */
   active: boolean
+  /** Une nouvelle valeur rend le clavier au terminal affiché, même s'il l'était déjà. */
+  focusKey: unknown
   monitor: MonitorSettings
   onMonitor: (settings: MonitorSettings) => void
   onEvent: (event: SessionEvent) => void
@@ -66,6 +68,7 @@ export function TerminalView({
   saved,
   attempt,
   active,
+  focusKey,
   monitor,
   onMonitor,
   onEvent,
@@ -254,7 +257,6 @@ export function TerminalView({
     const term = terminal.current
     if (!active || !ready || !term) return
     fitted.current?.fit()
-    term.focus()
     // Chromium limite le nombre de contextes WebGL : seule la session affichée en occupe un.
     if (!hasFastWebgl()) return
     const webgl = new WebglAddon()
@@ -263,6 +265,11 @@ export function TerminalView({
     term.loadAddon(webgl)
     return () => webgl.dispose()
   }, [active, ready])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `focusKey` ne sert qu'à redonner le clavier
+  useEffect(() => {
+    if (ready) focus()
+  }, [ready, focusKey])
 
   const measured = active && ready && monitor.enabled
   useEffect(() => {
