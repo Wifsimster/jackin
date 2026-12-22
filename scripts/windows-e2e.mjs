@@ -49,15 +49,21 @@ async function center(locator, at = 0.5) {
   const [left, top] = await page.evaluate(() => [window.screenX, window.screenY])
   return `${Math.round(left + x + width / 2)} ${Math.round(top + y + height * at)}`
 }
-/** Fait un vrai geste et retourne son heure. */
+/** Ce que Rust sait de la fenêtre. */
+const inWindow = (question) =>
+  page.evaluate(
+    (command) => window.__TAURI_INTERNALS__.invoke(command, { label: "main" }),
+    `plugin:window|${question}`,
+  )
+/** Fait un vrai geste et retourne la réponse de windows-hand.ps1. */
 async function openHand() {
   const { stdin, stdout } = spawn("pwsh", ["-NoProfile", "-File", "scripts/windows-hand.ps1"], {
     stdio: ["pipe", "pipe", "inherit"],
   })
-  const times = createInterface({ input: stdout })[Symbol.asyncIterator]()
+  const answers = createInterface({ input: stdout })[Symbol.asyncIterator]()
   const gesture = async (line) => {
     stdin.write(`${line}\n`)
-    return Number((await times.next()).value)
+    return Number((await answers.next()).value)
   }
   await gesture("prêt ?")
   return gesture
@@ -96,9 +102,43 @@ try {
   await shot("2-terminal")
   compare(await measured())
 
+  // La barre de titre est dessinée par la page, mais Windows doit y reconnaître la sienne.
+  const hand = await openHand()
+  assert.equal(await inWindow("is_decorated"), false, "la barre de titre de Windows est revenue")
+  const [grow, shrink] = ["Agrandir", "Restaurer"].map((l) => page.getByLabel(`${l} la fenêtre`))
+  const zones = { Réduire: 8, Agrandir: 9, Fermer: 20 } // HTMINBUTTON, HTMAXBUTTON, HTCLOSE
+  for (const [label, zone] of Object.entries(zones)) {
+    const spot = await center(page.getByLabel(`${label} la fenêtre`))
+    assert.equal(await hand(`zone ${spot}`), zone, `Windows ne voit pas « ${label} »`)
+  }
+  await hand(`survole ${await center(grow)}`)
+  await page.locator("[data-hovered]").and(grow).waitFor()
+  await sleep(1500) // Le temps que Windows 11 propose ses dispositions.
+  await hand("photo windows-e2e/barre-de-titre.png")
+  await hand(`clic ${await center(grow)}`)
+  await shrink.waitFor()
+  assert.equal(await inWindow("is_maximized"), true)
+  await hand("photo windows-e2e/barre-de-titre-agrandie.png")
+  // Un dialogue bloque la page, jamais la fenêtre.
+  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await page.locator("dl").waitFor()
+  await hand(`clic ${await center(shrink)}`)
+  await grow.waitFor()
+  assert.ok(await page.locator("dl").isVisible(), "le bouton a fermé le dialogue")
+  await page.keyboard.press("Escape")
+  await page.locator("dl").waitFor({ state: "hidden" })
+  await page.locator(".xterm-screen").click()
+
+  const before = await inWindow("outer_position")
+  const [x, y] = (await center(page.getByRole("banner").getByText("JackIn"))).split(" ").map(Number)
+  await hand(`glisse ${x} ${y} ${x + 24} ${y + 16}`)
+  const after = await inWindow("outer_position")
+  assert.deepEqual([after.x - before.x, after.y - before.y], [24, 16], "la fenêtre n'a pas suivi")
+  const typing = () => document.hasFocus() && document.activeElement.matches(".xterm-helper-textarea")
+  assert.ok(await page.evaluate(typing), "la barre de titre a pris le clavier au terminal")
+
   // 500 Mo : l'interface doit rester utilisable et Ctrl+C répondre. Le port de pilotage se bloque
   // pendant un tel flot, pas l'application : de vraies entrées, et des mesures prises dans la page.
-  const hand = await openHand()
   const add = await center(page.getByRole("button", { name: "Nouvelle session" }))
   const tab = await center(page.locator("button[aria-current]"))
   await page.evaluate(() => {

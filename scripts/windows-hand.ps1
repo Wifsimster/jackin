@@ -1,5 +1,7 @@
-# Vraies entrées de Windows, comme celles d'une personne. Lit « clic x y », « glisse x y x y » ou
-# « ctrl+c » et répond par l'heure du geste, en millisecondes.
+# Vraies entrées de Windows, comme celles d'une personne. Lit « clic x y », « survole x y »,
+# « glisse x y x y » ou « ctrl+c » et répond par l'heure du geste, en millisecondes.
+# « zone x y » répond par ce que Windows voit à cet endroit, « photo fichier » prend tout l'écran.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -7,13 +9,29 @@ public static class Hand {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+  public static long Zone(int x, int y) {
+    var window = WindowFromPoint(new Point { X = x, Y = y });
+    return (long)SendMessage(window, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xffff)));
+  }
 }
 "@
 $none = [UIntPtr]::Zero
 while ($line = [Console]::In.ReadLine()) {
   $gesture, $x, $y, $toX, $toY = $line -split " "
-  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-  if ($gesture -eq "clic") {
+  $answer = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  if ($gesture -eq "zone") {
+    $answer = [Hand]::Zone($x, $y)
+  } elseif ($gesture -eq "photo") {
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $image.Save((Join-Path $PWD $x))
+  } elseif ($gesture -eq "survole") {
+    [void][Hand]::SetCursorPos($x, $y)
+  } elseif ($gesture -eq "clic") {
     [void][Hand]::SetCursorPos($x, $y)
     [Hand]::mouse_event(2, 0, 0, 0, $none)
     [Hand]::mouse_event(4, 0, 0, 0, $none)
@@ -32,5 +50,5 @@ while ($line = [Console]::In.ReadLine()) {
     [Hand]::keybd_event(0x43, 0, 2, $none)
     [Hand]::keybd_event(0x11, 0, 2, $none)
   }
-  [Console]::Out.WriteLine($now)
+  [Console]::Out.WriteLine($answer)
 }

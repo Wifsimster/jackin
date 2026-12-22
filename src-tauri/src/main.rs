@@ -9,8 +9,10 @@ mod sessions;
 mod system;
 mod updates;
 mod vault;
+mod window_buttons;
 
 use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
 fn main() {
     let started = diagnostics::Started::now();
@@ -19,7 +21,12 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        .plugin(
+            // Jusqu'à la 0.5.1, l'état retenu dit de remettre la barre de titre de Windows.
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::all() - StateFlags::DECORATIONS)
+                .build(),
+        )
         .manage(started)
         .manage(sessions::Sessions::default())
         .manage(updates::Updates::default())
@@ -28,7 +35,8 @@ fn main() {
             vault::init();
             app.manage(library::Library::open(app.handle()));
             updates::watch(app.handle().clone());
-            // Réduit à 16 pixels, le logo complet devient illisible : la barre de titre a le sien.
+            // Réduit à 16 pixels, le logo complet devient illisible : Alt+Tab et l'aperçu de la barre
+            // des tâches ont le leur.
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(tauri::include_image!("icons/title-bar.png"))?;
             }
@@ -69,6 +77,8 @@ fn main() {
             system::pick_key,
             updates::check_update,
             updates::install_update,
+            window_buttons::press_window_button,
+            window_buttons::place_window_buttons,
         ])
         .run(tauri::generate_context!())
         .expect("démarrage de JackIn");

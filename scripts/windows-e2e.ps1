@@ -28,6 +28,14 @@ $installer = (Get-ChildItem installeur/*-setup.exe | Select-Object -First 1).Ful
 "Installeur : {0:N1} Mo" -f ((Get-Item $installer).Length / 1MB)
 Start-Process $installer -ArgumentList "/S" -Wait
 
+# Ce qu'a retenu une version jusqu'à la 0.5.1 : sa barre de titre Windows ne doit pas revenir. La
+# fenêtre tient dans l'écran, pour que la souris en atteigne les boutons.
+$data = New-Item -ItemType Directory -Force "$env:APPDATA\dev.jackin.app"
+@{ main = @{
+    width = 980; height = 680; x = 10; y = 10; prev_x = 10; prev_y = 10
+    maximized = $false; visible = $true; decorated = $true; fullscreen = $false
+  } } | ConvertTo-Json | Set-Content (Join-Path $data ".window-state.json")
+
 ./scripts/windows-debug-port.ps1
 $app = Start-Process "$env:LOCALAPPDATA\JackIn\jackin.exe" -PassThru -RedirectStandardError windows-e2e/stderr.txt
 try {
@@ -43,11 +51,7 @@ try {
   Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' OR Name='jackin.exe'" |
     ForEach-Object { "[$($_.ParentProcessId) > $($_.ProcessId)] $($_.CommandLine)" }
   Get-NetTCPConnection -State Listen | Where-Object LocalPort -In 22, 9222 | Format-Table LocalAddress, LocalPort, OwningProcess
-  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-  $image.Save("$PWD/windows-e2e/bureau.png")
+  "photo windows-e2e/bureau.png" | pwsh -NoProfile -File scripts/windows-hand.ps1
   throw
 } finally {
   if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
