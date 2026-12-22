@@ -1,0 +1,28 @@
+name: Titre
+# Le titre décide de la version publiée. GitHub reprend celui de la PR à la fusion en « squash »,
+# ou celui du commit quand elle n'en a qu'un : les deux sont vérifiés.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  titre:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: |
+          titles=$(gh pr view "$PR" --json title,commits \
+            --jq '.title, (.commits | select(length == 1) | .[0].messageHeadline)')
+          pattern='^((feat|fix|perf|revert|docs|test|refactor|style|build|ci|chore)(\([^()]+\))?!?: .+|Revert ".+)$'
+          while IFS= read -r title; do
+            [[ $title =~ $pattern ]] || {
+              echo "::error::« $title » : attendu « type(zone): description », voir docs/DEVELOPPEMENT.md"
+              exit 1
+            }
+          done <<< "$titles"

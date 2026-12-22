@@ -13,6 +13,19 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts --prefix scripts/release
+      - id: version
+        run: node scripts/release/version.mjs
+
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -34,9 +47,14 @@ jobs:
       - run: cargo test -p jackin-core -p jackin-store
 
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Donner sa version à l'application
+        shell: bash
+        run: sed -i "s/^version = .*/version = \"$VERSION\"/" Cargo.toml
+        env: { VERSION: "${{ needs.version.outputs.version }}" }
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
@@ -47,7 +65,7 @@ jobs:
       # L'application embarque l'interface : il faut la construire avant de l'analyser.
       - run: npm run build
       - run: cargo clippy -p jackin --all-targets -- -D warnings
-      # Sans signature : la clé n'existe que dans signature.yml.
+      # Sans signature : la clé n'existe que dans publication.yml.
       - run: npx tauri build
       - uses: actions/upload-artifact@v6
         with:

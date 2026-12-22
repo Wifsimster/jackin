@@ -1,0 +1,92 @@
+name: Publication
+# Après chaque CI réussie sur main : si des commits le justifient, signe l'installeur que cette CI
+# a construit et testé, puis le publie. La version et les notes viennent des titres de commits.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Jamais interrompue : une version ne doit pas rester publiée à moitié.
+concurrency:
+  group: publication
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    # Si main a avancé depuis, la CI du dernier commit publiera l'ensemble.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publier: ${{ steps.version.outputs.publier }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts --prefix scripts/release
+      - id: version
+        run: node scripts/release/version.mjs
+
+  # Seul endroit où la clé de signature existe : ni la compilation, ni les dépendances de
+  # l'application, ni les pull requests n'y ont accès.
+  signature:
+    needs: version
+    if: needs.version.outputs.publier == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    env:
+      INSTALLER: installeur/JackIn_${{ needs.version.outputs.version }}_x64-setup.exe
+      VERSION: ${{ needs.version.outputs.version }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: gh run download "$RUN" --name installeur --dir installeur
+        env: { GH_TOKEN: "${{ github.token }}" }
+      # Arrive si une autre version est sortie pendant cette CI : son numéro était déjà pris.
+      - name: Vérifier la version de l'installeur
+        run: |
+          [ -f "$INSTALLER" ] || {
+            echo "::error::$INSTALLER absent, la CI a construit $(ls installeur). Relancer toute la CI : gh run rerun $RUN"
+            exit 1
+          }
+      - run: npm ci --ignore-scripts
+      - name: Signer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # Vide tant que la clé n'a pas de mot de passe.
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --no-install tauri signer sign --app-version "$VERSION" "$INSTALLER"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installeur-signe
+          path: installeur
+          if-no-files-found: error
+
+  publication:
+    needs: signature
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: 26 }
+      - uses: actions/download-artifact@v7
+        with: { name: installeur-signe, path: installeur }
+      - run: npm ci --ignore-scripts --prefix scripts/release
+      - run: scripts/release/node_modules/.bin/semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}

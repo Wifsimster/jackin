@@ -37,11 +37,29 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 
 ## Publier une version
 
-1. Changer la version dans `package.json` et `Cargo.toml`, puis pousser sur `main`.
-2. Attendre que la CI réussisse : elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](PLAN.md#budget-de-performance).
-3. `scripts/release.sh "Notes de version"` : fait signer l'installeur de cette CI, puis le publie dans `jackin-releases` et dans les releases de ce dépôt. Les applications installées la proposeront d'elles-mêmes : elles ne lisent que `jackin-releases`, qui doit donc rester public et à la même adresse.
+Rien à lancer : fusionner dans `main` suffit. Une fois la CI réussie (elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](PLAN.md#budget-de-performance)), `publication.yml` signe l'installeur qu'elle a testé. [semantic-release](https://semantic-release.gitbook.io) le publie ensuite dans `jackin-releases`, puis dans les releases de ce dépôt.
 
-La signature a son propre workflow, `signature.yml`, seul à recevoir la clé privée (secret `TAURI_SIGNING_PRIVATE_KEY`). **Si elle est perdue, les versions installées ne pourront plus se mettre à jour.** Si la clé a un mot de passe, il va dans `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Le titre du commit décide de la suite, sous la forme `type(zone): description` :
+
+| Titre | Version publiée |
+|---|---|
+| `feat(clavier): palette Ctrl+K` | Mineure : 0.6.1 → 0.7.0 |
+| `fix: …`, `perf: …`, `revert: …` | Correctif : 0.6.1 → 0.6.2 |
+| `feat!: …`, ou `BREAKING CHANGE: …` en bas du message | Mineure tant que la règle `breaking` reste dans `release.config.mjs`, majeure ensuite |
+| `docs`, `test`, `refactor`, `style`, `build`, `ci`, `chore` | Aucune |
+
+- La description des `feat`, `fix`, `perf` et `revert` devient une ligne des notes de version, publiques : l'écrire pour les utilisateurs.
+- Fusionner les PR en « squash » : leur titre devient celui du commit. `titre.yml` le vérifie.
+- La version n'est écrite nulle part dans le code : elle vient du dernier tag. Une application compilée sur un PC affiche 0.0.0.
+
+Les applications installées proposent la nouvelle version d'elles-mêmes : elles ne lisent que `jackin-releases`, qui doit donc rester public et à la même adresse.
+
+| Secret | Rôle |
+|---|---|
+| `TAURI_SIGNING_PRIVATE_KEY` | Signe les installeurs. **S'il est perdu, les versions installées ne pourront plus se mettre à jour.** Si la clé a un mot de passe, il va dans `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
+| `RELEASES_TOKEN` | Jeton GitHub limité à `jackin-releases`, droit « Contents » en écriture. À renouveler avant son expiration |
+
+Si la publication échoue après la création du tag, corriger la cause, supprimer le tag (`git push --delete origin vX.Y.Z`) et la release si elle existe, puis relancer l'exécution.
 
 ## Diagnostiquer
 
