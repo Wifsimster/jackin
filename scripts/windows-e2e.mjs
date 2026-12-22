@@ -1,19 +1,8 @@
 import assert from "node:assert/strict"
 import { setTimeout as sleep } from "node:timers/promises"
-import { chromium } from "@playwright/test"
+import { openedWindow } from "./windows-page.mjs"
 
-let browser
-for (let attempt = 0; !browser; attempt++) {
-  try {
-    browser = await chromium.connectOverCDP("http://127.0.0.1:9222")
-  } catch (error) {
-    if (attempt > 60) throw error
-    await sleep(500)
-  }
-}
-// Le port répond avant que la fenêtre existe.
-const [context] = browser.contexts()
-const page = context.pages()[0] ?? (await context.waitForEvent("page"))
+const page = await openedWindow()
 const shot = (name) => page.screenshot({ path: `windows-e2e/${name}.png` })
 
 try {
