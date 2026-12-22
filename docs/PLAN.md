@@ -120,7 +120,7 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 Compatibilités déclarées (peer dependencies, MSRV) contrôlées ; compilation réelle à valider à l'étape 1.
 
 ## Étapes
-Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0) ; moniteur serveur, étape 5 (0.3.0) ; clés, étape 4 (0.4.0).
+Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0) ; moniteur serveur, étape 5 (0.3.0) ; clés, étape 4 (0.4.0) ; dossiers, icônes et largeur de la barre latérale (0.5.0).
 
 1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
 2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.
