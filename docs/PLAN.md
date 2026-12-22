@@ -109,7 +109,7 @@ La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windo
 | Mémoire après connexion, JackIn seul | 36 à 44 Mo | 60 Mo |
 | Mémoire après connexion, avec WebView2 | 378 à 403 Mo | 450 Mo |
 | Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
-| Ctrl+C pendant l'affichage de 500 Mo | 0,1 s ; plus d'1 s dans 13 essais sur 284, au pire 6,5 s | 5 s |
+| Ctrl+C pendant l'affichage de 500 Mo | 0,1 s ; processeur occupé exprès, plus d'1 s dans 8 essais sur 100 (36 en 0.6.2) | 5 s |
 
 À relever sur un vrai PC avec « À propos » → « Copier les mesures », pour fixer l'objectif réel.
 

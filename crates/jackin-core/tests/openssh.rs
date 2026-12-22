@@ -319,6 +319,9 @@ async fn ctrl_c_works_while_the_interface_is_saturated() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // Tout ce qui était en route s'affiche avant l'invite.
+    let late = acked - stalled;
+    assert!(late < 1024 * 1024, "{late} octets reçus après Ctrl+C");
 }
 
 /// OpenSSH pour Windows envoie un gros fichier ligne par ligne, un paquet chacune.

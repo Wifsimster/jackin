@@ -266,9 +266,19 @@ async function fakeBackend(page: Page) {
         transformCallback: (handler: (message: unknown) => void) =>
           callbacks.push(handler) - 1,
         unregisterCallback: () => {},
+        convertFileSrc: (path: string, protocol: string) =>
+          `http://${protocol}.localhost/${path}`,
       },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
     })
+  })
+  await page.route("http://input.localhost/*", async (route) => {
+    const data = route.request().postData() ?? ""
+    await page.evaluate(
+      (data) => window.calls.push({ command: "input", args: { data } }),
+      data,
+    )
+    await route.fulfill()
   })
   await page.goto("/")
 }
@@ -276,7 +286,7 @@ async function fakeBackend(page: Page) {
 const sent = (page: Page) =>
   page.evaluate(() =>
     window.calls
-      .filter((call) => call.command === "send_input")
+      .filter((call) => call.command === "input")
       .map((call) => call.args.data)
       .join(""),
   )
