@@ -540,10 +540,13 @@ export function App() {
         {active && (
           <>
             <StatusDot tab={active} />
-            <span className="truncate font-mono">
+            {/* À l'étroit, elle cède la place au message : la barre de titre la montre aussi. */}
+            <span
+              className={`truncate font-mono ${active.status === "ended" ? "max-md:hidden" : ""}`}
+            >
               {address(active.session)}
             </span>
-            <span className="text-muted-foreground">
+            <span className="whitespace-nowrap text-muted-foreground">
               {active.status === "connecting" && "Connexion…"}
               {active.status === "ended" && active.message}
             </span>
