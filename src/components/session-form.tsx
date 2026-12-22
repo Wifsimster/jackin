@@ -9,6 +9,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { type FormEvent, useEffect, useState } from "react"
+import { ErrorMessage } from "@/components/error-message"
 import { IconPicker } from "@/components/item-icon"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -273,14 +274,7 @@ export function SessionForm(props: {
           </Button>
         </section>
 
-        {error && (
-          <p
-            className="select-text whitespace-pre-wrap rounded-lg border border-destructive/40 bg-destructive/8 p-3 text-destructive-foreground text-sm"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
+        {error && <ErrorMessage>{error}</ErrorMessage>}
         <div className="flex gap-2">
           <Button className="flex-1" size="lg" type="submit" value="connect">
             Se connecter

@@ -18,6 +18,7 @@ import {
 import { hasFastWebgl } from "@/lib/gpu"
 import { remember } from "@/lib/monitor"
 import { cleanPaste, isMultiline } from "@/lib/paste"
+import { prepareNewShell } from "@/lib/terminal-reset"
 import { countDisplayed } from "@/lib/throughput"
 
 const FONT = '"JetBrains Mono Variable"'
@@ -51,6 +52,8 @@ const theme: ITheme = {
 
 type Props = {
   saved: SavedSession
+  /** Une nouvelle valeur ouvre une nouvelle session dans le même terminal. */
+  attempt: number
   /** Une session en arrière-plan reste connectée, sans être dessinée. */
   active: boolean
   monitor: MonitorSettings
@@ -61,6 +64,7 @@ type Props = {
 
 export function TerminalView({
   saved,
+  attempt,
   active,
   monitor,
   onMonitor,
@@ -71,6 +75,8 @@ export function TerminalView({
   const terminal = useRef<Terminal>(null)
   const fitted = useRef<FitAddon>(null)
   const connection = useRef<Session>(null)
+  /** Celle que le moniteur peut mesurer. */
+  const [session, setSession] = useState<Session | null>(null)
   /** `null` : pas de mesures sur ce serveur, ou session finie. */
   const [readings, setReadings] = useState<Reading[] | null>([])
   const [ready, setReady] = useState(false)
@@ -82,24 +88,34 @@ export function TerminalView({
       return
     }
     if (event.type === "monitorUnavailable") return setReadings(null)
-    if (event.type === "closed") setReadings(null)
+    if (event.type === "closed" || event.type === "failed") setReadings(null)
     onEvent(event)
   })
   const notify = useEffectEvent(onNotice)
   const begin = useEffectEvent(
-    (session: Session, term: Terminal, onOutput: (data: Uint8Array) => void) =>
-      session.start(
+    (
+      opening: Session,
+      term: Terminal,
+      report: (event: SessionEvent | MonitorEvent) => void,
+    ) =>
+      opening.start(
         saved,
         { cols: term.cols, rows: term.rows },
-        onOutput,
-        emit,
+        (data) =>
+          term.write(data, () => {
+            opening.displayed(data.length)
+            countDisplayed(data.length)
+          }),
+        report,
       ),
   )
+  const focus = useEffectEvent(() => {
+    if (active) terminal.current?.focus()
+  })
 
   useEffect(() => {
     const element = container.current
     if (!element) return
-    const session = new Session()
     const abort = new AbortController()
     let dispose = () => {}
 
@@ -110,8 +126,8 @@ export function TerminalView({
 
       const openLink = (event: MouseEvent, url: string) => {
         if (!event.ctrlKey || event.button !== 0) return
-        session
-          .openLink(url)
+        connection.current
+          ?.openLink(url)
           .then((port) => {
             if (port) notify(`Tunnel ouvert : 127.0.0.1:${port} → serveur`)
           })
@@ -178,15 +194,12 @@ export function TerminalView({
         { capture: true, signal: abort.signal },
       )
 
-      term.onData((data) => session.send(data))
-      term.onResize(({ cols, rows }) => session.resize(cols, rows))
       const observer = new ResizeObserver(() => {
         // Masqué, le terminal n'a pas de taille : garder la dernière.
         if (element.clientWidth > 0) fit.fit()
       })
       observer.observe(element)
       terminal.current = term
-      connection.current = session
       fitted.current = fit
       setReady(true)
       dispose = () => {
@@ -194,22 +207,48 @@ export function TerminalView({
         term.dispose()
         terminal.current = null
       }
-
-      begin(session, term, (data) =>
-        term.write(data, () => {
-          session.displayed(data.length)
-          countDisplayed(data.length)
-        }),
-      ).catch((error) => emit({ type: "failed", message: String(error) }))
     }
     void setup()
 
     return () => {
       abort.abort()
       dispose()
-      void session.end()
     }
   }, [])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: chaque tentative ouvre une session
+  useEffect(() => {
+    const term = terminal.current
+    if (!ready || !term) return
+    const opening = new Session()
+    const used = connection.current !== null
+    connection.current = opening
+    let abandoned = false
+    // Une session remplacée ne doit plus rien changer à l'écran.
+    const report = (event: SessionEvent | MonitorEvent) => {
+      if (!abandoned) emit(event)
+    }
+    const open = async () => {
+      if (used) await prepareNewShell(term)
+      if (abandoned) return
+      const started = begin(opening, term, report)
+      setSession(opening)
+      await started
+    }
+    const listening = [
+      term.onData((data) => opening.send(data)),
+      term.onResize(({ cols, rows }) => opening.resize(cols, rows)),
+    ]
+    setReadings([])
+    focus()
+    open().catch((error) => report({ type: "failed", message: String(error) }))
+
+    return () => {
+      abandoned = true
+      for (const listener of listening) listener.dispose()
+      void opening.end()
+    }
+  }, [ready, attempt])
 
   useEffect(() => {
     const term = terminal.current
@@ -228,12 +267,11 @@ export function TerminalView({
   const measured = active && ready && monitor.enabled
   useEffect(() => {
     // Fenêtre réduite : inutile de mesurer.
-    const update = () =>
-      connection.current?.setMonitor(measured && !document.hidden)
+    const update = () => session?.setMonitor(measured && !document.hidden)
     update()
     document.addEventListener("visibilitychange", update)
     return () => document.removeEventListener("visibilitychange", update)
-  }, [measured])
+  }, [session, measured])
 
   return (
     <div className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}>

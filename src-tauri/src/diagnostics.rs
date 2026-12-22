@@ -34,7 +34,10 @@ pub struct Measures {
 
 #[tauri::command]
 pub fn interface_ready(started: State<'_, Started>) {
-    let _ = started.ready.set(started.at.elapsed());
+    let elapsed = started.at.elapsed();
+    if started.ready.set(elapsed).is_ok() {
+        tracing::info!(ms = elapsed.as_millis(), "interface prête");
+    }
 }
 
 #[tauri::command]

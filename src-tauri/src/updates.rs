@@ -18,7 +18,9 @@ pub fn watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             // Hors ligne ou GitHub indisponible : on réessaiera au prochain passage.
-            let _ = fetch(&app).await;
+            if let Err(error) = fetch(&app).await {
+                tracing::warn!("recherche de mise à jour impossible : {error}");
+            }
             tokio::time::sleep(INTERVAL).await;
         }
     });
@@ -48,6 +50,7 @@ async fn fetch(app: &AppHandle) -> Result<Option<String>, String> {
             .download(|_, _| {}, || {})
             .await
             .map_err(|e| e.to_string())?;
+        tracing::info!(version, "mise à jour téléchargée");
         *ready = Some((update, bytes));
     }
     let _ = app.emit("update-ready", &version);
@@ -63,6 +66,7 @@ pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
 pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
     let ready = updates.0.lock().await;
     let (update, bytes) = ready.as_ref().ok_or("Aucune mise à jour téléchargée")?;
+    tracing::info!(version = update.version, "installation de la mise à jour");
     // Sous Windows, l'installeur ferme l'application puis la relance.
     update.install(bytes).map_err(|e| e.to_string())?;
     app.restart();

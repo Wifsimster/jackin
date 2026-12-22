@@ -10,7 +10,7 @@ pub struct HostKeyQuestion {
     pub port: u16,
     pub algorithm: String,
     pub fingerprint: String,
-    /// Le serveur est déjà connu, mais avec une clé d'un autre type.
+    /// Le serveur est déjà connu, mais par une clé d'un type que JackIn ne sait pas demander.
     pub known_with_other_type: bool,
 }
 

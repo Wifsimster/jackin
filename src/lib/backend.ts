@@ -246,6 +246,7 @@ export const defaultKey = () => invoke<string | null>("default_key")
 export const pickKey = () => invoke<string | null>("pick_key")
 export const interfaceReady = () => invoke("interface_ready")
 export const measure = () => invoke<Measures>("measure")
+export const showJournal = () => invoke("show_journal")
 export const checkUpdate = () => invoke<string | null>("check_update")
 export const installUpdate = () => invoke("install_update")
 export const onUpdateReady = (handler: (version: string) => void) =>

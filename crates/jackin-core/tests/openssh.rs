@@ -81,8 +81,8 @@ impl Sshd {
             format!(
                 "Port {port}\nListenAddress 127.0.0.1\nHostKey {root}/host\nPidFile none\n\
                  AuthorizedKeysFile {root}/authorized_keys {root}/.ssh/authorized_keys\n\
-                 StrictModes no\nPasswordAuthentication no\nAllowTcpForwarding yes\n\
-                 SetEnv HOME={root}\n{extra}"
+                 StrictModes no\nPasswordAuthentication no\n{extra}AllowTcpForwarding yes\n\
+                 SetEnv HOME={root}\n"
             ),
         )
         .unwrap();
@@ -317,20 +317,37 @@ async fn tunnel_reaches_the_server_and_closes() {
         }
     });
     // Le port distant est déjà pris localement : le tunnel doit en choisir un autre.
-    let tunnel = session.tunnel("localhost".into(), port).await.unwrap();
-    assert_ne!(tunnel.local_port, port);
+    let local = session.reach("localhost".into(), port).await.unwrap();
+    assert_ne!(local, port);
+    let again = session.reach("localhost".into(), port).await.unwrap();
+    assert_eq!(local, again, "le même tunnel sert à nouveau");
     let mut text = String::new();
-    TcpStream::connect(("127.0.0.1", tunnel.local_port))
+    TcpStream::connect(("127.0.0.1", local))
         .await
         .unwrap()
         .read_to_string(&mut text)
         .await
         .unwrap();
     assert_eq!(text, "bonjour");
-    let local = tunnel.local_port;
-    drop(tunnel);
+    drop(session);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(TcpStream::connect(("127.0.0.1", local)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_to_nowhere_is_reported() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let nobody = session.reach("localhost".into(), port).await;
+    assert!(matches!(nobody, Err(Error::TunnelUnanswered(_))));
+
+    let server = Sshd::start_with("AllowTcpForwarding no\n").await;
+    let session = server.login("id", None).await.unwrap();
+    let forbidden = session.reach("localhost".into(), server.port).await;
+    assert!(matches!(forbidden, Err(Error::TunnelForbidden)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

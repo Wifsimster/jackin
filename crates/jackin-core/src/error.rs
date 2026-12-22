@@ -9,12 +9,24 @@ pub enum Error {
     Timeout(String),
     #[error(
         "La clé du serveur a changé. Connexion bloquée : quelqu'un intercepte peut-être la \
-         connexion, ou le serveur a été réinstallé.\nEmpreinte reçue : {received}\n\
-         Empreinte connue : {known} ({file}, ligne {line})"
+         connexion, ou le serveur a été réinstallé.\nClé reçue : {received}\n\
+         Clé connue : {known} ({file}, ligne {line})\n\
+         Si ce changement est attendu, oublie l'ancienne clé : ssh-keygen -R \"{name}\""
     )]
     HostKeyChanged {
         received: String,
         known: String,
+        file: String,
+        line: usize,
+        /// Nom du serveur dans `known_hosts`.
+        name: String,
+    },
+    #[error(
+        "La clé du serveur est révoquée. Connexion bloquée.\n\
+         Clé reçue : {received} ({file}, ligne {line})"
+    )]
+    HostKeyRevoked {
+        received: String,
         file: String,
         line: usize,
     },
@@ -42,6 +54,10 @@ pub enum Error {
     Authorize(String),
     #[error("Tunnel impossible : {0}")]
     Tunnel(std::io::Error),
+    #[error("Rien ne répond sur {0} côté serveur")]
+    TunnelUnanswered(String),
+    #[error("Le serveur interdit les tunnels")]
+    TunnelForbidden,
     #[error("Erreur SSH : {0}")]
     Ssh(#[from] russh::Error),
 }

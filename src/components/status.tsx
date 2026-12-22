@@ -2,8 +2,10 @@ import type { Prompt, SavedSession } from "@/lib/backend"
 
 export type Tab = {
   id: number
-  /** Change à chaque reconnexion, pour repartir d'un terminal neuf. */
+  /** Augmente à chaque reconnexion : le terminal reste, seule la session change. */
   attempt: number
+  /** Un shell s'est déjà ouvert : son affichage doit survivre à un échec. */
+  opened: boolean
   session: SavedSession
   status: "connecting" | "connected" | "ended" | "failed"
   message?: string

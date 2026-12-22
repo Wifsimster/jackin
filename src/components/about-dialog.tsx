@@ -13,6 +13,7 @@ import {
   checkUpdate,
   type Measures,
   measure,
+  showJournal,
   writeClipboard,
 } from "@/lib/backend"
 import { peakThroughput } from "@/lib/throughput"
@@ -99,6 +100,14 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
           </p>
         </DialogPanel>
         <DialogFooter>
+          <Button
+            onClick={() =>
+              void showJournal().catch((error) => setStatus(String(error)))
+            }
+            variant="ghost"
+          >
+            Ouvrir le journal
+          </Button>
           <Button disabled={!measures} onClick={copy} variant="ghost">
             Copier les mesures
           </Button>

@@ -11,7 +11,7 @@ use jackin_core::{
 };
 use russh::{
     MethodKind, MethodSet,
-    keys::{Algorithm, PrivateKey},
+    keys::{Algorithm, EcdsaCurve, PrivateKey},
     server::{self, Auth, Response},
 };
 use tokio::net::TcpListener;
@@ -103,9 +103,18 @@ fn key() -> PrivateKey {
     PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()
 }
 
+fn ecdsa_key() -> PrivateKey {
+    let curve = EcdsaCurve::NistP256;
+    PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve }).unwrap()
+}
+
 async fn serve(policy: Policy, key: PrivateKey) -> u16 {
+    serve_all(policy, vec![key]).await
+}
+
+async fn serve_all(policy: Policy, keys: Vec<PrivateKey>) -> u16 {
     let config = Arc::new(server::Config {
-        keys: vec![key],
+        keys,
         auth_rejection_time: std::time::Duration::ZERO,
         ..Default::default()
     });
@@ -277,4 +286,78 @@ async fn host_key_is_asked_once_and_a_changed_key_blocks() {
     let changed = login(second, &dir, "secret", &prompter).await;
     assert!(matches!(changed, Err(Error::HostKeyChanged { .. })));
     assert_eq!(prompter.count("hôte"), 1, "aucune question");
+}
+
+/// Écrit `known_hosts` : `{hôte}` désigne le serveur de test.
+fn record(dir: &tempfile::TempDir, port: u16, lines: &[(&str, &PrivateKey)]) {
+    let content: String = lines
+        .iter()
+        .map(|(hosts, key)| {
+            let hosts = hosts.replace("{hôte}", &format!("[127.0.0.1]:{port}"));
+            format!("{hosts} {}\n", key.public_key().to_openssh().unwrap())
+        })
+        .collect();
+    std::fs::write(dir.path().join("known_hosts"), content).unwrap();
+}
+
+#[tokio::test]
+async fn a_server_known_by_another_of_its_keys_is_recognised() {
+    let dir = tempfile::tempdir().unwrap();
+    let known = ecdsa_key();
+    let port = serve_all(Policy::Password, vec![key(), known.clone()]).await;
+    record(&dir, port, &[("{hôte}", &known)]);
+    let prompter = answers(false, &[]);
+    login(port, &dir, "secret", &prompter).await.unwrap();
+    assert_eq!(prompter.count("hôte"), 0, "aucune question");
+}
+
+#[tokio::test]
+async fn an_impostor_cannot_hide_behind_another_key_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = serve(Policy::Password, key()).await;
+    record(&dir, port, &[("{hôte}", &ecdsa_key())]);
+    let prompter = answers(true, &[]);
+    let blocked = login(port, &dir, "secret", &prompter).await;
+    let Err(Error::HostKeyChanged {
+        received,
+        known,
+        name,
+        ..
+    }) = blocked
+    else {
+        panic!("la connexion doit être bloquée");
+    };
+    assert!(received.starts_with("ssh-ed25519 SHA256:"), "{received}");
+    assert!(known.starts_with("ecdsa-sha2-nistp256 SHA256:"), "{known}");
+    assert_eq!(name, format!("[127.0.0.1]:{port}"));
+    assert_eq!(prompter.count("hôte"), 0, "aucune question");
+}
+
+#[tokio::test]
+async fn a_revoked_key_blocks_even_when_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let stolen = key();
+    let port = serve(Policy::Password, stolen.clone()).await;
+    record(&dir, port, &[("{hôte}", &stolen), ("@revoked *", &stolen)]);
+    let prompter = answers(true, &[]);
+    let blocked = login(port, &dir, "secret", &prompter).await;
+    assert!(matches!(
+        blocked,
+        Err(Error::HostKeyRevoked { line: 2, .. })
+    ));
+    assert_eq!(prompter.count("hôte"), 0, "aucune question");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_server_does_not_block_forever() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let _accepted = tokio::spawn(async move {
+        let socket = listener.accept().await;
+        std::future::pending::<()>().await;
+        drop(socket);
+    });
+    let silent = login(port, &dir, "secret", &answers(true, &[])).await;
+    assert!(matches!(silent, Err(Error::Timeout(_))));
 }
