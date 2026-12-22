@@ -640,6 +640,8 @@ test("un dialogue qui finit de se fermer ne retient plus les raccourcis", async 
   await page.getByRole("button", { name: "À propos et mesures" }).click()
   const about = page.getByRole("dialog", { name: /^JackIn/ })
   await expect(about.locator(":focus")).toBeVisible()
+  // Fermé avant de s'être affiché, il disparaîtrait d'un coup : rien à animer.
+  await expect(about).toHaveCSS("opacity", "1")
   // D'un seul tenant : une fermeture dure 200 ms, le test pourrait la manquer.
   const closing = await page.evaluate(async () => {
     const press = (init: KeyboardEventInit) =>
