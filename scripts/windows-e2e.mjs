@@ -11,7 +11,9 @@ for (let attempt = 0; !browser; attempt++) {
     await sleep(500)
   }
 }
-const page = browser.contexts()[0].pages()[0]
+// Le port répond avant que la fenêtre existe.
+const [context] = browser.contexts()
+const page = context.pages()[0] ?? (await context.waitForEvent("page"))
 const shot = (name) => page.screenshot({ path: `windows-e2e/${name}.png` })
 
 try {
@@ -33,9 +35,9 @@ try {
   }
   await page.locator(".xterm-screen").click()
   await waitForText(">")
-  await page.keyboard.type("cmd /c set /a 40+2")
+  await page.keyboard.type("cmd /c set /a 1300+37")
   await page.keyboard.press("Enter")
-  await waitForText("42")
+  await waitForText("1337")
   await shot("2-terminal")
 
   await page.getByRole("button", { name: "À propos et mesures" }).click()
