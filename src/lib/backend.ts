@@ -11,9 +11,16 @@ export type SavedSession = Hop & {
   /** Vide tant que la session n'est pas enregistrée. */
   id: string
   name: string
+  /** Vide pour l'icône par défaut. */
+  icon: string
   folder: string[]
   jumps: Hop[]
 }
+
+export type SavedFolder = { path: string[]; icon: string }
+
+/** Les dossiers y sont tous, y compris vides. */
+export type Library = { folders: SavedFolder[]; sessions: SavedSession[] }
 
 export type HostKeyPrompt = {
   type: "hostKey"
@@ -191,10 +198,16 @@ export const answerPrompt = (
   remember = false,
 ) => invoke("answer_prompt", { id, answers, remember })
 
-export const listSessions = () => invoke<SavedSession[]>("list_sessions")
+export const readLibrary = () => invoke<Library>("read_library")
 export const saveSession = (session: SavedSession) =>
   invoke<SavedSession>("save_session", { session })
 export const deleteSession = (id: string) => invoke("delete_session", { id })
+/** `from` est l'emplacement actuel du dossier, `null` pour le créer. */
+export const saveFolder = (from: string[] | null, folder: SavedFolder) =>
+  invoke("save_folder", { from, folder })
+/** Avec `keepContent`, le contenu remonte d'un niveau. */
+export const deleteFolder = (path: string[], keepContent: boolean) =>
+  invoke("delete_folder", { path, keepContent })
 export const pickImport = () => invoke<string | null>("pick_import")
 export const importSessions = (path: string) =>
   invoke<ImportReport>("import_sessions", { path })

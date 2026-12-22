@@ -41,6 +41,7 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
                 Ok((target, jumps)) => imported.sessions.push(SavedSession {
                     id: String::new(),
                     name: unescape(name),
+                    icon: String::new(),
                     folder: folder.clone(),
                     target,
                     jumps,

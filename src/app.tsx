@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
+import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
 import { KeysView } from "@/components/keys-view"
 import type { MonitorSettings } from "@/components/monitor-bar"
 import {
@@ -21,17 +22,30 @@ import { TerminalView } from "@/components/terminal-view"
 import { Button } from "@/components/ui/button"
 import {
   answerPrompt,
+  deleteFolder,
   deleteSession,
   importSessions,
   installUpdate,
-  listSessions,
+  type Library,
   onUpdateReady,
   pickImport,
+  readLibrary,
+  type SavedFolder,
   type SavedSession,
   type SessionEvent,
+  saveFolder,
   saveSession,
 } from "@/lib/backend"
-import { address, displayName, emptySession, folderKeys } from "@/lib/sessions"
+import {
+  address,
+  displayName,
+  emptySession,
+  folderKeys,
+  isInside,
+  rebase,
+  rebaseKeys,
+  sortFolders,
+} from "@/lib/sessions"
 import { useStored } from "@/lib/use-stored"
 
 /** `form` a sa propre clé : en rouvrir un autre repart d'un formulaire neuf. */
@@ -40,8 +54,13 @@ type View =
   | { kind: "form"; key: number; session: SavedSession }
   | { kind: "keys" }
 
+/** `session/ importée/` : chaque « / » devient un « s » au pluriel. */
+const count = (n: number, text: string) =>
+  `${n} ${text.replaceAll("/", n > 1 ? "s" : "")}`
+
 export function App() {
-  const [sessions, setSessions] = useState<SavedSession[]>([])
+  const [library, setLibrary] = useState<Library>({ folders: [], sessions: [] })
+  const { folders, sessions } = library
   const [tabs, setTabs] = useState<Tab[]>([])
   const [view, setView] = useState<View>({
     kind: "form",
@@ -50,6 +69,7 @@ export function App() {
   })
   const [notice, setNotice] = useState<string | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
+  const [folderEdit, setFolderEdit] = useState<FolderEdit | null>(null)
   const [about, setAbout] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
   const [sidebar, setSidebar] = useStored("jackin.sidebar", true)
@@ -61,7 +81,7 @@ export function App() {
   const nextId = useRef(1)
 
   const fail = (reason: unknown) => setNotice(String(reason))
-  const refresh = () => listSessions().then(setSessions)
+  const refresh = () => readLibrary().then(setLibrary)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: au démarrage seulement
   useEffect(() => {
@@ -125,15 +145,17 @@ export function App() {
     else showForm(emptySession)
   }
 
+  const expand = (folder: string[]) =>
+    setExpanded((keys) => [...new Set([...keys, ...folderKeys(folder)])])
   const submit = async (session: SavedSession, connect: boolean) => {
     const saved = await saveSession(session)
     await refresh()
-    setExpanded((keys) => [...new Set([...keys, ...folderKeys(saved.folder)])])
-    const { name, folder } = saved
+    expand(saved.folder)
+    const { name, icon, folder } = saved
     setTabs((all) =>
       all.map((tab) =>
         tab.session.id === saved.id
-          ? { ...tab, session: { ...tab.session, name, folder } }
+          ? { ...tab, session: { ...tab.session, name, icon, folder } }
           : tab,
       ),
     )
@@ -159,13 +181,72 @@ export function App() {
           showForm(emptySession)
       },
     })
+  /** Ce qui est ouvert suit le dossier : l'enregistrer ensuite ne doit pas recréer l'ancien. */
+  const relocate = (from: string[], to: string[]) => {
+    const move = (session: SavedSession) => ({
+      ...session,
+      folder: rebase(session.folder, from, to),
+    })
+    setView((current) =>
+      current.kind === "form"
+        ? { ...current, session: move(current.session) }
+        : current,
+    )
+    setTabs((all) => all.map((tab) => ({ ...tab, session: move(tab.session) })))
+  }
+  const submitFolder = async (from: string[] | null, folder: SavedFolder) => {
+    await saveFolder(from, folder)
+    if (from) {
+      relocate(from, folder.path)
+      setExpanded((keys) => rebaseKeys(keys, folders, from, folder.path))
+    }
+    expand(folder.path.slice(0, -1))
+    await refresh()
+  }
+  const removeFolder = async (path: string[], keepContent: boolean) => {
+    await deleteFolder(path, keepContent)
+    const parent = path.slice(0, -1)
+    if (keepContent)
+      setExpanded((keys) => rebaseKeys(keys, folders, path, parent))
+    else if (
+      view.kind === "form" &&
+      view.session.id &&
+      isInside(view.session.folder, path)
+    )
+      showForm(emptySession)
+    relocate(path, parent)
+    await refresh()
+  }
+  const askRemoveFolder = (path: string[]) => {
+    const inside = sessions.filter((s) => isInside(s.folder, path)).length
+    const subfolders = folders.filter((f) => isInside(f.path, path)).length - 1
+    const content = [
+      inside && count(inside, "session/"),
+      subfolders && count(subfolders, "sous-dossier/"),
+    ].filter(Boolean)
+    const run = (keepContent: boolean) => () =>
+      void removeFolder(path, keepContent).catch(fail)
+    const title = `Supprimer le dossier « ${path.at(-1)} » ?`
+    if (!content.length)
+      return setQuestion({
+        title,
+        description: "Il est vide.",
+        action: "Supprimer",
+        onAccept: run(false),
+      })
+    setQuestion({
+      title,
+      description: `Il contient ${content.join(" et ")}. Garder le contenu le remonte d'un niveau ; tout supprimer oublie aussi les mots de passe retenus, sauf si une autre session s'en sert.`,
+      action: "Tout supprimer",
+      onAccept: run(false),
+      alternative: { action: "Garder le contenu", onAccept: run(true) },
+    })
+  }
   const runImport = async () => {
     const path = await pickImport()
     if (!path) return
     const report = await importSessions(path)
     await refresh()
-    const count = (n: number, text: string) =>
-      `${n} ${n > 1 ? text.replaceAll("/", "s") : text.replaceAll("/", "")}`
     const parts = [count(report.added, "session/ importée/")]
     if (report.known) parts.push(count(report.known, "déjà présente/"))
     const skipped = Object.entries(report.skipped)
@@ -221,9 +302,6 @@ export function App() {
     void answerPrompt(prompt.id, answers, remember)
     patch(active.id, { prompt: null })
   }
-  const folders = [
-    ...new Set(sessions.map((s) => s.folder.join(" / ")).filter(Boolean)),
-  ]
 
   return (
     <div className="flex h-full select-none flex-col">
@@ -232,9 +310,14 @@ export function App() {
           <Sidebar
             activeTab={active?.id ?? null}
             expanded={expanded}
+            library={library}
             onClose={close}
             onDelete={remove}
+            onDeleteFolder={askRemoveFolder}
             onEdit={showForm}
+            onEditFolder={(folder) =>
+              setFolderEdit({ folder, parent: folder.path.slice(0, -1) })
+            }
             onExpand={(key, isOpen) =>
               setExpanded((keys) =>
                 isOpen ? [...keys, key] : keys.filter((k) => k !== key),
@@ -242,11 +325,11 @@ export function App() {
             }
             onImport={() => void runImport().catch(fail)}
             onKeys={() => setView({ kind: "keys" })}
-            onNew={() => showForm(emptySession)}
+            onNew={(folder) => showForm({ ...emptySession, folder })}
+            onNewFolder={(parent) => setFolderEdit({ parent })}
             onOpen={open}
             onOpenAgain={openNew}
             onSelect={(id) => setView({ kind: "tab", id })}
-            sessions={sessions}
             showsKeys={view.kind === "keys"}
             tabs={tabs}
           />
@@ -254,7 +337,7 @@ export function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           {view.kind === "form" && (
             <SessionForm
-              folders={folders}
+              folders={sortFolders(folders)}
               key={view.key}
               onSubmit={submit}
               session={view.session}
@@ -364,6 +447,14 @@ export function App() {
       </footer>
 
       {prompt && <PromptDialog onAnswer={answer} prompt={prompt} />}
+      {folderEdit && (
+        <FolderDialog
+          edit={folderEdit}
+          folders={folders}
+          onClose={() => setFolderEdit(null)}
+          onSubmit={submitFolder}
+        />
+      )}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
       <AboutDialog onClose={() => setAbout(false)} open={about} />
     </div>

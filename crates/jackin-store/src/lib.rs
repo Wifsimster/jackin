@@ -3,6 +3,7 @@
 mod mobaxterm;
 
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -22,6 +23,8 @@ pub enum Error {
     Corrupt { path: String, reason: String },
     #[error("{0} vient d'une version plus récente de JackIn et n'a pas été modifié")]
     TooRecent(String),
+    #[error("Le dossier « {0} » existe déjà à cet endroit")]
+    FolderExists(String),
     #[error("Encodage des sessions impossible : {0}")]
     Encode(#[from] toml::ser::Error),
 }
@@ -49,6 +52,9 @@ pub struct SavedSession {
     pub id: String,
     #[serde(default)]
     pub name: String,
+    /// Nom choisi dans l'interface ; vide pour l'icône par défaut.
+    #[serde(default)]
+    pub icon: String,
     /// Du dossier le plus haut au plus profond.
     #[serde(default)]
     pub folder: Vec<String>,
@@ -58,16 +64,54 @@ pub struct SavedSession {
     pub jumps: Vec<Hop>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    /// Du dossier le plus haut à celui-ci.
+    pub path: Vec<String>,
+    #[serde(default)]
+    pub icon: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct File {
     version: u32,
+    #[serde(default)]
+    folders: Vec<Folder>,
     #[serde(default)]
     sessions: Vec<SavedSession>,
 }
 
+impl File {
+    /// Chaque dossier cité par une session existe une seule fois, avec ses parents.
+    fn complete(&mut self) {
+        let folders = self.folders.iter().map(|f| &f.path);
+        let cited: Vec<Folder> = folders
+            .chain(self.sessions.iter().map(|s| &s.folder))
+            .flat_map(|path| (1..=path.len()).map(|depth| path[..depth].to_vec()))
+            .map(|path| Folder {
+                path,
+                icon: String::new(),
+            })
+            .collect();
+        self.folders.extend(cited);
+        let mut seen = HashSet::new();
+        self.folders.retain(|f| seen.insert(f.path.clone()));
+    }
+
+    /// Déplace le contenu d'un dossier, sous-dossiers compris.
+    fn rebase(&mut self, from: &[String], to: &[String]) {
+        let folders = self.folders.iter_mut().map(|f| &mut f.path);
+        for path in folders.chain(self.sessions.iter_mut().map(|s| &mut s.folder)) {
+            if let Some(rest) = path.strip_prefix(from) {
+                *path = [to, rest].concat();
+            }
+        }
+    }
+}
+
 pub struct Store {
     path: PathBuf,
-    sessions: Vec<SavedSession>,
+    file: File,
 }
 
 impl Store {
@@ -78,7 +122,7 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Ok(Self {
                     path,
-                    sessions: Vec::new(),
+                    file: File::default(),
                 });
             }
             Err(source) => {
@@ -100,71 +144,116 @@ impl Store {
         if toml::from_str::<Header>(&text).map_err(corrupt)?.version > VERSION {
             return Err(Error::TooRecent(shown));
         }
-        let file: File = toml::from_str(&text).map_err(corrupt)?;
-        Ok(Self {
-            path,
-            sessions: file.sessions,
-        })
+        let mut file: File = toml::from_str(&text).map_err(corrupt)?;
+        file.complete();
+        Ok(Self { path, file })
     }
 
     pub fn sessions(&self) -> &[SavedSession] {
-        &self.sessions
+        &self.file.sessions
+    }
+
+    /// Tous les dossiers, y compris vides.
+    pub fn folders(&self) -> &[Folder] {
+        &self.file.folders
     }
 
     /// Ajoute ou remplace. Une session sans identifiant qui existe déjà à l'identique est réutilisée.
     pub fn save(&mut self, mut session: SavedSession) -> Result<SavedSession, Error> {
         if session.id.is_empty() {
-            if let Some(known) = self.sessions.iter().find(|s| same(s, &session)) {
-                return Ok(known.clone());
+            match self.file.sessions.iter().find(|s| same(s, &session)) {
+                Some(known) if session.icon.is_empty() => return Ok(known.clone()),
+                Some(known) => session.id.clone_from(&known.id),
+                None => session.id = new_id(),
             }
-            session.id = new_id();
         }
-        let mut sessions = self.sessions.clone();
-        match sessions.iter_mut().find(|s| s.id == session.id) {
+        let mut file = self.file.clone();
+        match file.sessions.iter_mut().find(|s| s.id == session.id) {
             Some(slot) => *slot = session.clone(),
-            None => sessions.push(session.clone()),
+            None => file.sessions.push(session.clone()),
         }
-        self.replace(sessions)?;
+        self.replace(file)?;
         Ok(session)
     }
 
     pub fn delete(&mut self, id: &str) -> Result<Option<SavedSession>, Error> {
-        let mut sessions = self.sessions.clone();
-        let Some(index) = sessions.iter().position(|s| s.id == id) else {
+        let mut file = self.file.clone();
+        let Some(index) = file.sessions.iter().position(|s| s.id == id) else {
             return Ok(None);
         };
-        let removed = sessions.remove(index);
-        self.replace(sessions)?;
+        let removed = file.sessions.remove(index);
+        self.replace(file)?;
         Ok(Some(removed))
+    }
+
+    /// Crée un dossier, ou renomme et déplace celui qui se trouvait à `from`, avec son contenu.
+    pub fn save_folder(&mut self, from: Option<&[String]>, folder: Folder) -> Result<(), Error> {
+        let mut file = self.file.clone();
+        if from != Some(&folder.path) && file.folders.iter().any(|f| f.path == folder.path) {
+            let name = folder.path.last().cloned().unwrap_or_default();
+            return Err(Error::FolderExists(name));
+        }
+        if let Some(from) = from {
+            file.rebase(from, &folder.path);
+        }
+        match file.folders.iter_mut().find(|f| f.path == folder.path) {
+            Some(known) => known.icon = folder.icon,
+            None => file.folders.push(folder),
+        }
+        self.replace(file)
+    }
+
+    /// Le contenu remonte d'un niveau avec `keep_content`, sinon il est supprimé.
+    /// Retourne les sessions supprimées.
+    pub fn delete_folder(
+        &mut self,
+        path: &[String],
+        keep_content: bool,
+    ) -> Result<Vec<SavedSession>, Error> {
+        let Some((_, parent)) = path.split_last() else {
+            return Ok(Vec::new());
+        };
+        let mut file = self.file.clone();
+        let mut removed = Vec::new();
+        if keep_content {
+            file.folders.retain(|f| f.path != path);
+            file.rebase(path, parent);
+        } else {
+            file.folders.retain(|f| !f.path.starts_with(path));
+            (removed, file.sessions) = file
+                .sessions
+                .into_iter()
+                .partition(|s| s.folder.starts_with(path));
+        }
+        self.replace(file)?;
+        Ok(removed)
     }
 
     /// Ajoute les sessions absentes et retourne leur nombre : réimporter ne crée pas de doublons.
     pub fn import(&mut self, imported: Vec<SavedSession>) -> Result<usize, Error> {
-        let mut sessions = self.sessions.clone();
+        let mut file = self.file.clone();
         for mut session in imported {
-            if !sessions.iter().any(|s| same(s, &session)) {
+            if !file.sessions.iter().any(|s| same(s, &session)) {
                 session.id = new_id();
-                sessions.push(session);
+                file.sessions.push(session);
             }
         }
-        let added = sessions.len() - self.sessions.len();
+        let added = file.sessions.len() - self.file.sessions.len();
         if added > 0 {
-            self.replace(sessions)?;
+            self.replace(file)?;
         }
         Ok(added)
     }
 
     /// La mémoire ne change que si le disque a suivi.
-    fn replace(&mut self, sessions: Vec<SavedSession>) -> Result<(), Error> {
-        let file = File {
-            version: VERSION,
-            sessions,
-        };
+    fn replace(&mut self, mut file: File) -> Result<(), Error> {
+        file.version = VERSION;
+        file.complete();
         write(&self.path, &toml::to_string_pretty(&file)?).map_err(|source| Error::Io {
             path: self.path.display().to_string(),
             source,
         })?;
-        self.sessions = file.sessions;
+        self.file = file;
         Ok(())
     }
 }
@@ -198,11 +287,43 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    fn path(text: &str) -> Vec<String> {
+        text.split('/').map(Into::into).collect()
+    }
+
+    fn folder(text: &str, icon: &str) -> Folder {
+        Folder {
+            path: path(text),
+            icon: icon.into(),
+        }
+    }
+
+    /// Dossiers et sessions relus du disque, triés : `Prod:icône`, `Prod/web`.
+    fn content(store: &Store) -> (Vec<String>, Vec<String>) {
+        let store = Store::open(store.path.clone()).unwrap();
+        let folders = store.folders().iter();
+        let mut folders: Vec<_> = folders
+            .map(|f| format!("{}:{}", f.path.join("/"), f.icon))
+            .collect();
+        let sessions = store.sessions().iter();
+        let mut sessions: Vec<_> = sessions
+            .map(|s| {
+                [&s.folder[..], std::slice::from_ref(&s.name)]
+                    .concat()
+                    .join("/")
+            })
+            .collect();
+        folders.sort();
+        sessions.sort();
+        (folders, sessions)
+    }
+
     fn session(name: &str, host: &str) -> SavedSession {
         SavedSession {
             id: String::new(),
             name: name.into(),
-            folder: vec!["Prod".into(), "Web".into()],
+            icon: String::new(),
+            folder: path("Prod/Web"),
             target: Hop {
                 host: host.into(),
                 port: 2222,
@@ -253,6 +374,100 @@ mod tests {
         assert_eq!(store.import(import.clone()).unwrap(), 1);
         assert_eq!(store.import(import).unwrap(), 0);
         assert_eq!(store.sessions().len(), 2);
+    }
+
+    #[test]
+    fn an_icon_is_kept_without_making_a_session_different() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        let first = store.save(session("a", "a")).unwrap();
+        let mut again = session("a", "a");
+        again.icon = "database".into();
+        assert_eq!(store.save(again).unwrap().id, first.id);
+        assert_eq!(store.import(vec![session("a", "a")]).unwrap(), 0);
+        assert_eq!(store.save(session("a", "a")).unwrap().icon, "database");
+        assert_eq!(store.sessions().len(), 1);
+    }
+
+    #[test]
+    fn folders_come_from_older_files_and_outlive_their_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("s.toml");
+        let older = "version = 1\n[[sessions]]\nid = \"1\"\nname = \"web\"\n\
+                     folder = [\"Prod\", \"Web\"]\nhost = \"h\"\nport = 22\nuser = \"u\"\n\
+                     [sessions.auth]\nkind = \"agent\"\n";
+        fs::write(&file, older).unwrap();
+        let mut store = Store::open(file).unwrap();
+        assert_eq!(
+            store.folders(),
+            [folder("Prod", ""), folder("Prod/Web", "")]
+        );
+        store.delete("1").unwrap();
+        assert_eq!(content(&store).0, ["Prod/Web:", "Prod:"]);
+    }
+
+    #[test]
+    fn a_folder_moves_with_its_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        store.save(session("a", "a")).unwrap();
+        store.save_folder(None, folder("Client/Vide", "")).unwrap();
+        // « Production » commence comme « Prod » sans être dedans.
+        store.save_folder(None, folder("Production", "")).unwrap();
+
+        store
+            .save_folder(Some(&path("Prod/Web")), folder("Prod/Web", "globe"))
+            .unwrap();
+        store
+            .save_folder(Some(&path("Prod")), folder("Client/Prod", "server"))
+            .unwrap();
+        let (folders, sessions) = content(&store);
+        assert_eq!(
+            folders,
+            [
+                "Client/Prod/Web:globe",
+                "Client/Prod:server",
+                "Client/Vide:",
+                "Client:",
+                "Production:",
+            ]
+        );
+        assert_eq!(sessions, ["Client/Prod/Web/a"]);
+
+        for from in [None, Some(&path("Production")[..])] {
+            assert!(matches!(
+                store.save_folder(from, folder("Client/Vide", "")),
+                Err(Error::FolderExists(name)) if name == "Vide"
+            ));
+        }
+        assert_eq!(content(&store).0, folders);
+    }
+
+    #[test]
+    fn a_deleted_folder_takes_its_content_or_leaves_it_to_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        for (name, place) in [
+            ("a", "Prod"),
+            ("b", "Prod/Prod"),
+            ("c", "Prod/Web"),
+            ("d", "Test"),
+        ] {
+            let mut session = session(name, name);
+            session.folder = path(place);
+            store.save(session).unwrap();
+        }
+        assert_eq!(store.delete_folder(&path("Prod"), true).unwrap(), []);
+        let (folders, sessions) = content(&store);
+        assert_eq!(folders, ["Prod:", "Test:", "Web:"]);
+        assert_eq!(sessions, ["Prod/b", "Test/d", "Web/c", "a"]);
+
+        let removed = store.delete_folder(&path("Prod"), false).unwrap();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "b");
+        let (folders, sessions) = content(&store);
+        assert_eq!(folders, ["Test:", "Web:"]);
+        assert_eq!(sessions, ["Test/d", "Web/c", "a"]);
     }
 
     #[test]

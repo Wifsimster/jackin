@@ -71,8 +71,8 @@ try {
   // Après rechargement : sessions relues du disque, passphrase reprise du coffre.
   await page.reload()
   const saved = page.getByRole("region", { name: "Sessions enregistrées" })
-  await saved.getByRole("button", { name: "Prod" }).click()
-  await saved.getByRole("button", { name: "Données" }).click()
+  await saved.getByRole("button", { name: "Prod", exact: true }).click()
+  await saved.getByRole("button", { name: "Données", exact: true }).click()
   await saved.getByRole("button", { name: /^web/ }).waitFor()
   await saved.getByRole("button", { name: /^ce PC/ }).click()
   await page.getByRole("img", { name: "Connectée" }).first().waitFor()

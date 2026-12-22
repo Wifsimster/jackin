@@ -7,7 +7,14 @@ declare global {
     clipboard: string
     output: (text: string) => void
     emit: (event: unknown) => void
-    saved: Record<string, unknown>[]
+    saved: {
+      id: string
+      name: string
+      icon: string
+      folder: string[]
+      auth: unknown
+    }[]
+    folders: { path: string[]; icon: string }[]
     keys: Record<string, unknown>[]
     agent: string[] | null
     finish: (error?: string) => void
@@ -21,6 +28,7 @@ async function fakeBackend(page: Page) {
     window.calls = []
     window.clipboard = ""
     window.saved = []
+    window.folders = []
     window.keys = []
     window.agent = []
     const key = (name: string, more = {}) => ({
@@ -37,6 +45,37 @@ async function fakeBackend(page: Page) {
       ...more,
     })
     let callback = 0
+    const isInside = (path: string[], folder: string[]) =>
+      folder.every((name, index) => path[index] === name)
+    const move = (from: string[], to: string[]) => {
+      const moved = (path: string[]) =>
+        isInside(path, from) ? [...to, ...path.slice(from.length)] : path
+      window.folders = window.folders.map((f) => ({
+        ...f,
+        path: moved(f.path),
+      }))
+      window.saved = window.saved.map((s) => ({
+        ...s,
+        folder: moved(s.folder),
+      }))
+    }
+    /** Comme Rust : les dossiers cités par une session existent, une seule fois. */
+    const complete = () => {
+      const all = new Map<string, { path: string[]; icon: string }>()
+      const add = (path: string[], icon = "") => {
+        const key = JSON.stringify(path)
+        if (!all.has(key)) all.set(key, { path, icon })
+      }
+      for (const { path, icon } of window.folders) add(path, icon)
+      for (const path of [
+        ...window.folders.map((f) => f.path),
+        ...window.saved.map((s) => s.folder),
+      ])
+        path.forEach((_, index) => {
+          add(path.slice(0, index + 1))
+        })
+      window.folders = [...all.values()]
+    }
     const invoke = async (command: string, args: Record<string, unknown>) => {
       window.calls.push({ command, args })
       switch (command) {
@@ -47,10 +86,38 @@ async function fakeBackend(page: Page) {
             )
           window.emit = (event) => (args.events as FakeChannel).onmessage(event)
           return null
-        case "list_sessions":
-          return structuredClone(window.saved)
+        case "read_library":
+          complete()
+          return structuredClone({
+            folders: window.folders,
+            sessions: window.saved,
+          })
+        case "save_folder": {
+          const from = args.from as string[] | null
+          const folder = args.folder as (typeof window.folders)[number]
+          const same = (path: string[]) =>
+            JSON.stringify(path) === JSON.stringify(folder.path)
+          if (!(from && same(from)) && window.folders.some((f) => same(f.path)))
+            throw `Le dossier « ${folder.path.at(-1)} » existe déjà à cet endroit`
+          if (from) move(from, folder.path)
+          window.folders = window.folders.filter((f) => !same(f.path))
+          window.folders.push(folder)
+          return null
+        }
+        case "delete_folder": {
+          const path = args.path as string[]
+          window.folders = window.folders.filter(
+            (f) => f.path.length !== path.length || !isInside(f.path, path),
+          )
+          if (args.keepContent) move(path, path.slice(0, -1))
+          window.folders = window.folders.filter((f) => !isInside(f.path, path))
+          window.saved = window.saved.filter((s) => !isInside(s.folder, path))
+          return null
+        }
         case "save_session": {
-          const session = structuredClone(args.session) as { id: string }
+          const session = structuredClone(
+            args.session,
+          ) as (typeof window.saved)[number]
           session.id ||= `s${window.calls.length}`
           window.saved = [
             ...window.saved.filter((s) => s.id !== session.id),
@@ -65,14 +132,17 @@ async function fakeBackend(page: Page) {
           return "C:\\Users\\bob\\Documents\\MobaXterm.mxtsessions"
         case "import_sessions":
           window.saved.push(
-            ...[
-              ["web10", ["Prod", "Web"], "root"],
-              ["web2", ["Prod", "Web"], "root"],
-              ["base de données", ["Prod"], ""],
-              ["labo", ["Tests"], "bob"],
-            ].map(([name, folder, user], index) => ({
+            ...(
+              [
+                ["web10", ["Prod", "Web"], "root"],
+                ["web2", ["Prod", "Web"], "root"],
+                ["base de données", ["Prod"], ""],
+                ["labo", ["Tests"], "bob"],
+              ] as [string, string[], string][]
+            ).map(([name, folder, user], index) => ({
               id: `m${index}`,
               name,
+              icon: "",
               folder,
               host: `10.0.0.${index + 1}`,
               port: 22,
@@ -223,7 +293,7 @@ test("connexion, empreinte, passphrase et saisie", async ({ page }) => {
   )
   await page.screenshot({ path: "test-results/formulaire.png" })
   await page.getByLabel("Serveur").fill("bob@demo-web:2222")
-  await page.getByLabel("Dossier").fill("Prod / Web")
+  await page.getByLabel("Dossier", { exact: true }).fill("Prod / Web")
   await page.getByRole("button", { name: "Passer par un bastion" }).click()
   await page.getByLabel("Bastion 1", { exact: true }).fill("saut@bastion")
   await page.getByLabel("Authentification du bastion 1").selectOption("agent")
@@ -324,7 +394,7 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   const saved = page.getByRole("region", { name: "Sessions enregistrées" })
   const open = page.getByRole("region", { name: "Sessions ouvertes" })
   await expect(saved.getByText("web2")).toBeHidden()
-  await saved.getByRole("button", { name: "Prod" }).click()
+  await saved.getByRole("button", { name: "Prod", exact: true }).click()
   await saved.getByRole("button", { name: "Web", exact: true }).click()
 
   await saved.getByRole("button", { name: /^web2/ }).click()
@@ -365,12 +435,160 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   await first.click({ button: "middle" })
   await expect(open.getByRole("listitem")).toHaveCount(2)
 
-  await saved.getByRole("button", { name: "Tests" }).click()
+  await saved.getByRole("button", { name: "Tests", exact: true }).click()
   await saved.getByRole("button", { name: /^labo/ }).click({ button: "right" })
   await page.getByRole("menuitem", { name: "Supprimer" }).click()
   await page.getByRole("button", { name: "Supprimer" }).click()
   await expect(saved.getByText("labo")).toBeHidden()
   expect(await page.evaluate(() => window.saved.length)).toBe(3)
+})
+
+test("créer, renommer, déplacer et supprimer des dossiers", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  const button = (name: string | RegExp) =>
+    saved.getByRole("button", { name, exact: true })
+  const menu = async (name: string, action: string) => {
+    await button(name).click({ button: "right" })
+    await page.getByRole("menuitem", { name: action }).click()
+  }
+  const dialog = page.getByRole("dialog")
+  const icon = page.getByRole("combobox", { name: "Icône", exact: true })
+
+  // Un dossier peut être vide, avec son icône, choisie au clavier.
+  await button("Nouveau dossier").click()
+  await expect(dialog.getByLabel("Nom")).toBeFocused()
+  await page.keyboard.type("Client")
+  await icon.click()
+  await expect(page.getByLabel("Rechercher une icône")).toBeFocused()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/icones.png" })
+  await page.keyboard.type("entrep")
+  await page.keyboard.press("Enter")
+  await expect(icon).toHaveAttribute("title", "Icône : Entreprise")
+  // Échap ferme le choix d'icône, pas le dialogue.
+  await icon.click()
+  await expect(page.getByLabel("Rechercher une icône")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(page.getByLabel("Rechercher une icône")).toBeHidden()
+  await expect(dialog.getByLabel("Nom")).toHaveValue("Client")
+  await dialog.getByRole("button", { name: "Créer" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(button("Client").locator(".lucide-building-2")).toBeVisible()
+
+  await menu("Client", "Nouveau dossier")
+  await expect(dialog.getByLabel("Emplacement")).toHaveValue('["Client"]')
+  await dialog.getByLabel("Nom").fill("Prod")
+  await page.keyboard.press("Enter")
+  await expect(dialog).toBeHidden()
+  await expect(button("Prod")).toHaveCount(2)
+  await menu("Client", "Supprimer")
+  await expect(dialog).toContainText("Il contient 1 sous-dossier.")
+  await dialog.getByRole("button", { name: "Tout supprimer" }).click()
+  await expect(button("Client")).toBeHidden()
+
+  // Un dossier déplié, renommé et déplacé, le reste ; le formulaire ouvert le suit.
+  await button("Prod").click()
+  await button("Web").click()
+  await button("Modifier web2").click()
+  await menu("Prod", "Modifier")
+  await expect(dialog.locator("option")).toHaveText(["Premier niveau", "Tests"])
+  await dialog.getByLabel("Nom").fill("Tests")
+  await dialog.getByRole("button", { name: "Enregistrer" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Le dossier « Tests » existe déjà à cet endroit",
+  )
+  await dialog.getByLabel("Nom").fill("Production")
+  await dialog.getByLabel("Emplacement").selectOption("Tests")
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/dossier.png" })
+  await dialog.getByRole("button", { name: "Enregistrer" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(button(/^web2/)).toBeVisible()
+  const field = page.getByLabel("Dossier", { exact: true })
+  await expect(field).toHaveValue("Tests / Production / Web")
+  await icon.click()
+  await page.getByRole("gridcell", { name: "Base de données" }).click()
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
+  await expect(button(/^web2/).locator(".lucide-database")).toBeVisible()
+  const paths = await page.evaluate(() =>
+    window.folders.map((f) => f.path.join("/")).sort(),
+  )
+  expect(paths).toEqual(["Tests", "Tests/Production", "Tests/Production/Web"])
+
+  await button("Production").hover()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/dossiers.png" })
+
+  await menu("Production", "Nouvelle session")
+  await expect(field).toHaveValue("Tests / Production")
+
+  // Garder le contenu le remonte d'un niveau, tout supprimer l'emporte.
+  await menu("Production", "Supprimer")
+  await expect(dialog).toContainText(
+    "Il contient 3 sessions et 1 sous-dossier.",
+  )
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/dossier-supprimer.png" })
+  await dialog.getByRole("button", { name: "Garder le contenu" }).click()
+  await expect(button("Production")).toBeHidden()
+  await expect(button(/^web2/)).toBeVisible()
+  await expect(field).toHaveValue("Tests")
+
+  await page.getByLabel("Rechercher une session").fill("web")
+  await expect(button(/^labo/)).toBeHidden()
+  await button(/^Modifier web2/).click()
+  await menu("Web", "Supprimer")
+  await dialog.getByRole("button", { name: "Tout supprimer" }).click()
+  await expect(saved.getByText("Aucun résultat.")).toBeVisible()
+  await expect(page.getByLabel("Serveur")).toHaveValue("")
+  expect(await page.evaluate(() => window.saved.map((s) => s.name))).toEqual([
+    "base de données",
+    "labo",
+  ])
+})
+
+test("la barre latérale s'élargit et retient sa largeur", async ({ page }) => {
+  await connect(page)
+  const bar = page.getByRole("navigation", { name: "Sessions" })
+  const width = async () => (await bar.boundingBox())?.width
+  const handle = page.getByRole("separator", { name: /^Largeur/ })
+  const columns = () =>
+    page.evaluate(() => {
+      const last = window.calls.findLast((c) => c.command === "resize")
+      return Number(last?.args.cols)
+    })
+  expect(await width()).toBe(256)
+
+  await page.mouse.move(256, 400)
+  await page.mouse.down()
+  await page.mouse.move(400, 420, { steps: 5 })
+  const narrow = await columns()
+  await page.mouse.move(360, 420, { steps: 5 })
+  await page.mouse.up()
+  await page.mouse.move(700, 420)
+  expect(await width()).toBe(360)
+  await page.screenshot({ path: "test-results/barre-large.png" })
+  // Le terminal suit, et garde le clavier.
+  await expect.poll(columns).toBeGreaterThan(narrow)
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+
+  await page.reload()
+  expect(await width()).toBe(360)
+  await handle.focus()
+  await page.keyboard.press("ArrowRight")
+  expect(await width()).toBe(376)
+  await page.mouse.move(376, 400)
+  await page.mouse.down()
+  await page.mouse.move(20, 400, { steps: 5 })
+  await page.mouse.up()
+  expect(await width()).toBe(180)
+  await handle.dblclick()
+  expect(await width()).toBe(256)
 })
 
 test("créer, protéger et importer des clés", async ({ page }) => {

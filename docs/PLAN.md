@@ -15,7 +15,9 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Design system | coss ui (Base UI, MIT), thème sombre, densité compacte |
 | Paramétrage | 100 % dans l'application. Le fichier TOML n'est que le stockage |
 | Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
-| Sessions | Barre latérale : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
+| Sessions | Barre latérale de largeur réglable : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
+| Dossiers | Se créent, se renomment, se déplacent et se suppriment ; un dossier vide reste. En supprimer un propose de garder son contenu |
+| Icônes | Une par session et par dossier, choisie dans une liste fixe. Seul son identifiant est enregistré |
 | MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
