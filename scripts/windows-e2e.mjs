@@ -1,12 +1,74 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
 import { openedWindow } from "./windows-page.mjs"
 
+/** Au-delà, la version est refusée. Valeurs et mesures de départ dans docs/PLAN.md. */
+const BUDGET = {
+  startupMs: 15_000,
+  appMb: 60,
+  totalMb: 450,
+  /** Pendant l'affichage de 500 Mo. */
+  reactionMs: 2_000,
+  interruptMs: 5_000,
+}
+
 const page = await openedWindow()
 const shot = (name) => page.screenshot({ path: `windows-e2e/${name}.png` })
+const screen = async () =>
+  (await page.locator(".xterm-rows").innerText()).replaceAll("\u00a0", " ")
+
+async function waitForScreen(expected, matches) {
+  for (let i = 0; i < 60; i++) {
+    if (matches(await screen())) return
+    await sleep(500)
+  }
+  throw new Error(`« ${expected} » absent de :\n${await screen()}`)
+}
+const waitForText = (text) => waitForScreen(text, (shown) => shown.includes(text))
+const waitForPrompt = () =>
+  waitForScreen("invite >", (shown) => shown.trimEnd().endsWith(">"))
+async function run(command) {
+  await page.keyboard.type(command)
+  await page.keyboard.press("Enter")
+}
+
+async function measured() {
+  const { startupMs, appBytes, totalBytes } = await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke("measure"),
+  )
+  const mb = (bytes) => Math.round(bytes / 1024 / 1024)
+  return { startupMs, appMb: mb(appBytes), totalMb: mb(totalBytes) }
+}
+/** Milieu d'un élément, en coordonnées de l'écran. */
+async function center(locator) {
+  const { x, y, width, height } = await locator.boundingBox()
+  const [left, top] = await page.evaluate(() => [window.screenX, window.screenY])
+  return `${Math.round(left + x + width / 2)} ${Math.round(top + y + height / 2)}`
+}
+/** Fait un vrai geste et retourne son heure. */
+async function openHand() {
+  const { stdin, stdout } = spawn("pwsh", ["-NoProfile", "-File", "scripts/windows-hand.ps1"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  })
+  const times = createInterface({ input: stdout })[Symbol.asyncIterator]()
+  const gesture = async (line) => {
+    stdin.write(`${line}\n`)
+    return Number((await times.next()).value)
+  }
+  await gesture("prêt ?")
+  return gesture
+}
+const exceeded = []
+function compare(measures) {
+  for (const [name, value] of Object.entries(measures)) {
+    console.log(`${name} : ${value} (budget ${BUDGET[name]})`)
+    if (!(value <= BUDGET[name])) exceeded.push(name)
+  }
+}
 
 try {
   await page.getByLabel("Serveur").fill(`${process.env.USERNAME}@127.0.0.1`)
@@ -21,18 +83,9 @@ try {
   await page.getByRole("button", { name: "Valider" }).click()
   await page.getByRole("img", { name: "Connectée" }).first().waitFor()
 
-  const screen = page.locator(".xterm-rows")
-  const waitForText = async (text) => {
-    for (let i = 0; i < 60; i++) {
-      if ((await screen.innerText()).replaceAll("\u00a0", " ").includes(text)) return
-      await sleep(500)
-    }
-    throw new Error(`« ${text} » absent de :\n${await screen.innerText()}`)
-  }
   await page.locator(".xterm-screen").click()
-  await waitForText(">")
-  await page.keyboard.type("cmd /c set /a 1300+37")
-  await page.keyboard.press("Enter")
+  await waitForPrompt()
+  await run("cmd /c set /a 1300+37")
   await waitForText("1337")
   // Windows n'a pas de /proc : la barre doit mesurer ou disparaître, jamais rester en attente.
   await page.getByText("Mesures en attente…").waitFor({ state: "hidden" })
@@ -41,12 +94,62 @@ try {
     assert.notEqual(await bar.getByRole("group", { name: "Hôte" }).innerText(), "")
   console.log("Moniteur :", (await bar.isVisible()) ? await bar.innerText() : "absent")
   await shot("2-terminal")
+  compare(await measured())
 
+  // 500 Mo : l'interface doit rester utilisable et Ctrl+C répondre. Le port de pilotage se bloque
+  // pendant un tel flot, pas l'application : de vraies entrées, et des mesures prises dans la page.
+  const hand = await openHand()
+  const add = await center(page.getByRole("button", { name: "Nouvelle session" }))
+  const tab = await center(page.locator("button[aria-current]"))
+  await page.evaluate(() => {
+    window.seen = {}
+    const look = () => {
+      const { seen } = window
+      const form = document.querySelector("form")
+      const shown = document.querySelector(".xterm-rows").textContent.trimEnd()
+      if (form) seen.form ??= Date.now()
+      else if (seen.form) seen.back ??= Date.now()
+      if (seen.back && shown.endsWith(">")) seen.prompt ??= Date.now()
+      if (!seen.prompt) requestAnimationFrame(look)
+    }
+    look()
+  })
+  await run("type gros.txt")
+  await sleep(10_000)
+  const left = await hand(`clic ${add}`)
+  await sleep(3000)
+  const returned = await hand(`clic ${tab}`)
+  await sleep(3000)
+  const interrupted = await hand("ctrl+c")
+  await waitForPrompt()
+  const seen = await page.evaluate(() => window.seen)
+  assert.ok(seen.prompt > interrupted, "500 Mo affichés avant Ctrl+C : le test ne prouve rien")
+  compare({
+    reactionMs: Math.max(seen.form - left, seen.back - returned),
+    interruptMs: seen.prompt - interrupted,
+  })
   await page.getByRole("button", { name: "À propos et mesures" }).click()
   await page.locator("dd").first().waitFor()
   console.log(await page.locator("dl").innerText())
   await shot("3-mesures")
   await page.keyboard.press("Escape")
+  await page.locator("dl").waitFor({ state: "hidden" })
+  await page.locator(".xterm-screen").click()
+  await run("cmd /c set /a 2600+74")
+  await waitForText("2674")
+
+  // La reconnexion garde l'affichage, même si OpenSSH pour Windows efface l'écran.
+  await run("exit")
+  await page.getByRole("button", { name: "Reconnecter" }).click()
+  await page.getByRole("button", { name: "Déconnecter" }).waitFor()
+  await waitForPrompt()
+  await shot("4-reconnexion")
+  await page.locator(".xterm-screen").hover()
+  for (let i = 0; i < 60 && !(await screen()).includes("2674"); i++) {
+    await page.mouse.wheel(0, -200)
+    await sleep(100)
+  }
+  assert.match(await screen(), /2674/, "affichage perdu à la reconnexion")
   await page.getByRole("button", { name: "Déconnecter" }).click()
 
   // Le sélecteur de fichiers est une fenêtre de Windows, hors de portée d'ici.
@@ -77,7 +180,7 @@ try {
   await saved.getByRole("button", { name: /^ce PC/ }).click()
   await page.getByRole("img", { name: "Connectée" }).first().waitFor()
   await waitForText(">")
-  await shot("4-sessions")
+  await shot("5-sessions")
 
   // Une clé créée ici, déposée sur le serveur, puis ouverte par l'agent de Windows.
   await page.getByRole("button", { name: "Clés SSH" }).click()
@@ -122,15 +225,17 @@ try {
   await page.getByRole("button", { name: "Créer la clé" }).click()
   await row("id_rsa").getByText("Sans passphrase").waitFor()
   console.log(`Clé RSA 4096 créée en ${Date.now() - start} ms`)
-  await shot("5-cles")
+  await shot("6-cles")
 
   await page.getByRole("button", { name: "Modifier ce PC" }).click()
   await page.getByRole("radio", { name: "Agent SSH" }).click()
   await page.getByRole("button", { name: "Se connecter" }).click()
   await page.getByRole("img", { name: "Connectée" }).nth(1).waitFor()
-  await shot("6-agent")
+  await shot("7-agent")
+
+  assert.deepEqual(exceeded, [], "budget dépassé")
 } catch (error) {
-  await shot("echec")
+  await shot("echec").catch(() => {})
   throw error
 }
 process.exit(0)

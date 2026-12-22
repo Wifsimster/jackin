@@ -11,7 +11,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 ## Décisions
 | Sujet | Décision |
 |---|---|
-| Application | Tauri 2 + React. Budget RAM fixé après mesure à l'étape 1 |
+| Application | Tauri 2 + React. [Budget de performance](#budget-de-performance) vérifié par la CI |
 | Design system | coss ui (Base UI, MIT), thème sombre, densité compacte |
 | Identité | « Fiche » : invite et fiche jack, vert phosphore `#3dfc8a` sur noir, Geist et JetBrains Mono. Logo simplifié jusqu'à 24 pixels |
 | Animation de lancement | La fiche se branche une fois l'interface prête, 1,3 s environ. Le premier geste l'écarte ; absente si Windows désactive les effets d'animation |
@@ -27,8 +27,9 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Clés | Dans `~/.ssh`, au format OpenSSH, utilisables par les autres outils. JackIn n'en écrase et n'en supprime aucune |
 | Installation d'une clé | Déposée dans `authorized_keys` par une session enregistrée, puis vérifiée par une vraie connexion avant de modifier la session |
 | Mots de passe et passphrases | Demandés à la connexion ; retenus dans le coffre Windows seulement si la case est cochée |
-| Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées |
-| Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état) |
+| Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées, même si la nouvelle clé est d'un autre type. Une clé `@revoked` est aussi bloquée |
+| Coupures | Serveur muet abandonné après 15 s à la connexion, 120 s à l'authentification ; lien mort détecté en 40 s. Le délai ne court pas pendant une question |
+| Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état), même terminal : l'affichage est conservé |
 | Démarrage | Restaure les onglets sans se reconnecter automatiquement |
 | Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, code privé |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
@@ -57,6 +58,7 @@ Tout est modifiable dans les réglages.
 - Rust n'ouvre que `http`, `https` et `mailto` ; le reste est refusé.
 - `localhost`, `127.0.0.1` et `[::1]` : tunnel automatique (réglage global et par connexion).
   - Écoute sur `127.0.0.1` uniquement, même port local si libre, sinon un autre.
+  - Le navigateur ne s'ouvre que si quelque chose répond côté serveur ; sinon JackIn dit pourquoi.
   - Tunnels visibles dans l'interface ; fermés avec la session.
 
 ## Moniteur serveur
@@ -76,6 +78,20 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - React : affichage et saisie. Ne reçoit jamais de clé privée.
 - Sortie du terminal : canal Tauri binaire, regroupement et contrôle de flux par accusés de traitement xterm.js.
 - Configuration : schéma versionné, migrations, écriture atomique et copie de sauvegarde.
+- Journal : un fichier, mis de côté au démarrage au-delà de 1 Mo. Aucun secret ; la CI y cherche la passphrase de test.
+
+## Budget de performance
+La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windows-e2e.mjs`). Sa machine virtuelle est lente et sans carte graphique : ces valeurs détectent une régression, elles ne disent pas ce que ressent l'utilisateur.
+
+| Mesure | CI, 2026-12-22 | Limite |
+|---|---|---|
+| Premier démarrage | 7,5 à 10,4 s | 15 s |
+| Mémoire après connexion, JackIn seul | 36 à 44 Mo | 60 Mo |
+| Mémoire après connexion, avec WebView2 | 378 à 403 Mo | 450 Mo |
+| Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
+| Ctrl+C pendant l'affichage de 500 Mo | 0,5 à 2,4 s | 5 s |
+
+À relever sur un vrai PC avec « À propos » → « Copier les mesures », pour fixer l'objectif réel.
 
 ## Versions vérifiées (npm / crates.io, 2026-12-22)
 ### Outils

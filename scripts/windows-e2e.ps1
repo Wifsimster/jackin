@@ -18,6 +18,12 @@ Restart-Service sshd
 Set-Service ssh-agent -StartupType Manual
 Start-Service ssh-agent
 
+# Fichier du critère 3 du plan : 500 Mo affichés d'un coup.
+$block = [Text.Encoding]::ASCII.GetBytes((("0123456789" * 8) + "`r`n") * 12200)
+$big = [IO.File]::Create((Join-Path $HOME "gros.txt"))
+for ($i = 0; $i -lt 500; $i++) { $big.Write($block, 0, $block.Length) }
+$big.Close()
+
 $installer = (Get-ChildItem installeur/*-setup.exe | Select-Object -First 1).FullName
 "Installeur : {0:N1} Mo" -f ((Get-Item $installer).Length / 1MB)
 Start-Process $installer -ArgumentList "/S" -Wait
@@ -27,6 +33,10 @@ $app = Start-Process "$env:LOCALAPPDATA\JackIn\jackin.exe" -PassThru -RedirectSt
 try {
   node scripts/windows-e2e.mjs
   if ($LASTEXITCODE -ne 0) { throw "Le scénario a échoué" }
+  $journal = "$env:LOCALAPPDATA\dev.jackin.app\logs\jackin.log"
+  Get-Content $journal
+  if (-not (Select-String -Path $journal -Pattern "session ouverte" -SimpleMatch -Quiet)) { throw "Journal incomplet" }
+  if (Select-String -Path $journal -Pattern "sesame", "premiere" -SimpleMatch -Quiet) { throw "La passphrase est dans le journal" }
 } catch {
   "Application arrêtée : $($app.HasExited), code : $($app.ExitCode)"
   Get-Content windows-e2e/stderr.txt
