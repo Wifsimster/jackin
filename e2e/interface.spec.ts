@@ -604,12 +604,21 @@ test("glisser une session ou un dossier le place où on veut", async ({
       .evaluateAll((all) =>
         all.map((b) => b.querySelector("span.truncate")?.textContent),
       )
+  /** Pendant un dépliage, une ligne n'est pas encore là où elle sera : viser attend la fin. */
+  const settled = () =>
+    saved.evaluate(async (list) => {
+      for (let frame = 0; frame < 3; frame++)
+        await new Promise(requestAnimationFrame)
+      const animations = list.getAnimations({ subtree: true })
+      await Promise.allSettled(animations.map((a) => a.finished))
+    })
   /** Prend une ligne et la tient sur une autre, à cette hauteur de 0 à 1. */
   const hold = async (
     from: string | RegExp,
     to: string | RegExp,
     at: number,
   ) => {
+    await settled()
     await button(from).hover()
     await page.mouse.down()
     const box = await button(to).boundingBox()
@@ -671,6 +680,7 @@ test("glisser une session ou un dossier le place où on veut", async ({
     ])
 
   // Un dossier déplié part avec son contenu et le reste ; sous la liste, il va à la fin.
+  await settled()
   await button("Web").hover()
   await page.mouse.down()
   const end = await button(/^labo/).boundingBox()
