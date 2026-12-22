@@ -19,3 +19,20 @@ export async function openedWindow() {
   await page.locator("#splash").waitFor({ state: "detached" })
   return page
 }
+
+/** Ferme JackIn comme son bouton, puis attend que WebView2 s'arrête aussi. */
+export async function closedWindow(page) {
+  // La fenêtre disparaît souvent avant de répondre.
+  await page
+    .evaluate(() => window.__TAURI_INTERNALS__.invoke("press_window_button", { button: "close" }))
+    .catch(() => {})
+  for (let attempt = 0; attempt < 60; attempt++) {
+    await sleep(500)
+    try {
+      await fetch("http://127.0.0.1:9222/json/version")
+    } catch {
+      return
+    }
+  }
+  throw new Error("JackIn tourne toujours, 30 s après sa fermeture")
+}

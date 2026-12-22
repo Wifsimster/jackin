@@ -104,7 +104,8 @@ La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windo
 
 | Mesure | CI, 2026-12-22 | Limite |
 |---|---|---|
-| Premier démarrage | 7,5 à 10,4 s | 15 s |
+| Démarrage, meilleur de trois relances | 0,6 à 1,1 s | 3 s |
+| Tout premier démarrage, qui dépend surtout du disque | 6,7 à 26,6 s | 45 s, contre un blocage |
 | Mémoire après connexion, JackIn seul | 36 à 44 Mo | 60 Mo |
 | Mémoire après connexion, avec WebView2 | 378 à 403 Mo | 450 Mo |
 | Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
