@@ -57,9 +57,9 @@ Les applications installées proposent la nouvelle version d'elles-mêmes : elle
 | Secret | Rôle |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Signe les installeurs. **S'il est perdu, les versions installées ne pourront plus se mettre à jour.** Si la clé a un mot de passe, il va dans `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
-| `RELEASES_TOKEN` | Jeton GitHub limité à `jackin-releases`, droit « Contents » en écriture. À renouveler avant son expiration |
+| `RELEASES_DEPLOY_KEY` | Clé de déploiement SSH, limitée à l'écriture dans `jackin-releases`, sans expiration. Pour la remplacer : `ssh-keygen`, puis clé publique dans les « Deploy keys » de `jackin-releases` et clé privée dans ce secret |
 
-Si la publication échoue après la création du tag, corriger la cause, supprimer le tag (`git push --delete origin vX.Y.Z`) et la release si elle existe, puis relancer l'exécution.
+Si la publication échoue après la création du tag, corriger la cause, supprimer le tag (`git push --delete origin vX.Y.Z`) et les releases déjà créées, puis relancer l'exécution.
 
 ## Diagnostiquer
 

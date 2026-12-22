@@ -89,4 +89,4 @@ jobs:
       - run: scripts/release/node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_DEPLOY_KEY: ${{ secrets.RELEASES_DEPLOY_KEY }}
