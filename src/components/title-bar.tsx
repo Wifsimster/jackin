@@ -15,9 +15,11 @@ import { displayName } from "@/lib/sessions"
 export function TitleBar({ session }: { session?: SavedSession }) {
   const focused = useWindowFocus()
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: un clic ici ne doit pas retirer le clavier au terminal
     <header
       className="group/title grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-card text-xs [app-region:drag]"
       data-unfocused={!focused || undefined}
+      onMouseDown={(e) => e.preventDefault()}
     >
       <div className="flex items-center gap-2 pl-3 group-data-unfocused/title:opacity-50">
         <img alt="" className="size-4" src="/favicon.svg" />
@@ -106,8 +108,6 @@ function WindowButtons() {
           data-hovered={hovered === button || undefined}
           key={button}
           onClick={() => void pressWindowButton(button)}
-          // Un clic ici ne doit pas retirer le clavier au terminal.
-          onMouseDown={(e) => e.preventDefault()}
           tabIndex={-1}
           type="button"
         >
