@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publie l'installeur construit par la CI pour le commit courant de main dans jackin-releases.
+# Fait signer l'installeur construit par la CI pour le commit courant de main, puis le publie dans
+# jackin-releases.
 # Usage : scripts/release.sh "Notes de version"
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,13 +9,31 @@ version=$(node -p 'require("./package.json").version')
 releases=DamienBattistella/jackin-releases
 sha=$(git rev-parse HEAD)
 
-run=$(gh run list --workflow ci.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-[ -n "$run" ] || { echo "Aucune CI réussie pour $sha" >&2; exit 1; }
+fail() { echo "$1" >&2; exit 1; }
+
+[ "$sha" = "$(git ls-remote origin refs/heads/main | cut -f1)" ] || fail "$sha n'est pas le dernier commit de main"
+run=$(gh run list --workflow ci.yml --branch main --event push --commit "$sha" --status success \
+  --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+[ -n "$run" ] || fail "Aucune CI réussie pour $sha"
+
+request="$version-$(date +%s)"
+gh workflow run signature.yml --ref main -f run="$run" -f demande="$request"
+signing=
+for _ in {1..30}; do
+  # GitHub met quelques secondes à créer l'exécution.
+  sleep 2
+  signing=$(gh run list --workflow signature.yml --limit 20 --json databaseId,displayTitle \
+    --jq ".[] | select(.displayTitle == \"Signature $request\") | .databaseId")
+  [ -z "$signing" ] || break
+done
+[ -n "$signing" ] || fail "La signature n'a pas démarré"
+gh run watch "$signing" --exit-status > /dev/null || fail "La signature a échoué : gh run view $signing --log-failed"
+
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-gh run download "$run" --name installeur --dir "$work"
+gh run download "$signing" --name installeur-signe --dir "$work"
 installer="JackIn_${version}_x64-setup.exe"
-[ -f "$work/$installer" ] && [ -f "$work/$installer.sig" ] || { echo "$installer signé absent de la CI" >&2; exit 1; }
+[ -f "$work/$installer" ] && [ -f "$work/$installer.sig" ] || fail "$installer signé absent"
 
 VERSION=$version NOTES=$notes SIGNATURE=$(cat "$work/$installer.sig") \
 URL="https://github.com/$releases/releases/download/v$version/$installer" \

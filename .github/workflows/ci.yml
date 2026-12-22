@@ -40,19 +40,19 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
       - uses: swatinem/rust-cache@v2
       - run: npm ci
       - run: cargo test -p jackin-core -p jackin-store
+      # L'application embarque l'interface : il faut la construire avant de l'analyser.
+      - run: npm run build
+      - run: cargo clippy -p jackin --all-targets -- -D warnings
+      # Sans signature : la clé n'existe que dans signature.yml.
       - run: npx tauri build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - uses: actions/upload-artifact@v6
         with:
           name: installeur
-          path: |
-            target/release/bundle/nsis/*.exe
-            target/release/bundle/nsis/*.sig
+          path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
   windows-e2e:

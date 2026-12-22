@@ -1,0 +1,49 @@
+name: Signature
+# Lancé par scripts/release.sh. Seul endroit où la clé de signature existe : ni la compilation, ni
+# les dépendances de l'application, ni les pull requests n'y ont accès.
+run-name: Signature ${{ inputs.demande }}
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Exécution de la CI qui a construit l'installeur
+        required: true
+      demande:
+        description: Identifiant qui permet au script de retrouver cette exécution
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - name: Vérifier que la CI de main a réussi sur ce commit
+        run: |
+          found=$(gh run view "$RUN" --json workflowName,event,headBranch,headSha,conclusion \
+            --jq '[.workflowName, .event, .headBranch, .headSha, .conclusion] | join(" ")')
+          [ "$found" = "CI push main $GITHUB_SHA success" ] || { echo "Refusé : $found" >&2; exit 1; }
+      - run: gh run download "$RUN" --name installeur --dir installeur
+      - run: npm ci --ignore-scripts
+      - name: Signer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # Vide tant que la clé n'a pas de mot de passe.
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          npx --no-install tauri signer sign --app-version "$version" "installeur/JackIn_${version}_x64-setup.exe"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installeur-signe
+          path: installeur
+          if-no-files-found: error

@@ -25,6 +25,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | `npm test`, `npm run e2e` | Tests de l'interface |
 | `node scripts/icons.mjs` | Régénère les icônes depuis `src-tauri/icons/logo.svg` et `public/favicon.svg` (petites tailles) |
 | `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux |
+| `cargo clippy -p jackin` | Analyse de l'application, après `npm run build` |
 
 ## Données sur le PC
 
@@ -37,7 +38,11 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 ## Publier une version
 
 1. Changer la version dans `package.json` et `Cargo.toml`, puis pousser sur `main`.
-2. Attendre que la CI réussisse : elle installe JackIn sous Windows et le pilote.
-3. `scripts/release.sh "Notes de version"`. Les applications installées la proposeront d'elles-mêmes.
+2. Attendre que la CI réussisse : elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](docs/PLAN.md#budget-de-performance).
+3. `scripts/release.sh "Notes de version"` : fait signer l'installeur de cette CI, puis le publie. Les applications installées la proposeront d'elles-mêmes.
 
-Les mises à jour sont signées. La clé privée est dans le secret `TAURI_SIGNING_PRIVATE_KEY`. **Si elle est perdue, les versions installées ne pourront plus se mettre à jour.**
+La signature a son propre workflow, `signature.yml`, seul à recevoir la clé privée (secret `TAURI_SIGNING_PRIVATE_KEY`). **Si elle est perdue, les versions installées ne pourront plus se mettre à jour.** Si la clé a un mot de passe, il va dans `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+## Diagnostiquer
+
+« À propos » → « Ouvrir le journal » montre `%LOCALAPPDATA%\dev.jackin.app\logs\jackin.log`. Il contient des noms de serveurs et d'utilisateurs, jamais de mot de passe ni de passphrase.
