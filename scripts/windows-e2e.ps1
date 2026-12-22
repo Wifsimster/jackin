@@ -9,7 +9,7 @@ Start-Service sshd
 $ssh = Join-Path $HOME ".ssh"
 New-Item -ItemType Directory -Force $ssh | Out-Null
 $key = Join-Path $ssh "id_ed25519"
-if (-not (Test-Path $key)) { ssh-keygen -q -t ed25519 -N '""' -f $key }
+if (-not (Test-Path $key)) { ssh-keygen -q -t ed25519 -N sesame -f $key }
 # Les comptes administrateurs utilisent ce fichier, avec des droits stricts.
 $authorized = "$env:ProgramData\ssh\administrators_authorized_keys"
 Copy-Item "$key.pub" $authorized -Force

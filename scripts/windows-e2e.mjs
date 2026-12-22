@@ -17,6 +17,7 @@ const shot = (name) => page.screenshot({ path: `windows-e2e/${name}.png` })
 try {
   await page.getByLabel("Serveur").fill(`${process.env.USERNAME}@127.0.0.1`)
   assert.match(await page.getByLabel("Clé privée").inputValue(), /id_ed25519$/)
+  await page.getByLabel("Passphrase").fill("sesame")
   await shot("1-formulaire")
   await page.getByRole("button", { name: "Se connecter" }).click()
   await page.getByRole("button", { name: "Faire confiance" }).click()
