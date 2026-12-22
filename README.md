@@ -23,6 +23,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 |---|---|
 | `npm run check` | Format, lint et types |
 | `npm test`, `npm run e2e` | Tests de l'interface |
+| `node scripts/icons.mjs` | Régénère les icônes depuis `src-tauri/icons/logo.svg` et `public/favicon.svg` (petites tailles) |
 | `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux |
 
 ## Données sur le PC

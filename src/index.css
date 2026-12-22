@@ -103,21 +103,21 @@
 .dark {
     --background: #0a0d0b;
     --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--background) 98%, var(--color-white));
+    --card: #0f1210;
     --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
+    --popover: #0f1210;
     --popover-foreground: var(--color-neutral-100);
     --primary: #3dfc8a;
     --primary-foreground: #04140a;
-    --secondary: --alpha(var(--color-white) / 4%);
+    --secondary: #161a17;
     --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 4%);
-    --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
-    --accent: --alpha(var(--color-white) / 4%);
+    --muted: #161a17;
+    --muted-foreground: #8f9791;
+    --accent: #161a17;
     --accent-foreground: var(--color-neutral-100);
     --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --border: --alpha(var(--color-white) / 6%);
-    --input: --alpha(var(--color-white) / 8%);
+    --border: #1d211e;
+    --input: #2a2f2b;
     --ring: #3dfc8a;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -137,7 +137,7 @@
     --info-foreground: var(--color-blue-400);
     --success: var(--color-emerald-500);
     --success-foreground: var(--color-emerald-400);
-    --warning: var(--color-amber-500);
+    --warning: #f5b13d;
     --warning-foreground: var(--color-amber-400);
 }
 

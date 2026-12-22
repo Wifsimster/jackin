@@ -26,6 +26,10 @@ fn main() {
             vault::init();
             app.manage(library::Library::open(app.handle()));
             updates::watch(app.handle().clone());
+            // Réduit à 16 pixels, le logo complet devient illisible : la barre de titre a le sien.
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(tauri::include_image!("icons/title-bar.png"))?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
