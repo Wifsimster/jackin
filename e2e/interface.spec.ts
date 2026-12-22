@@ -640,27 +640,20 @@ test("un dialogue qui finit de se fermer ne retient plus les raccourcis", async 
   await page.getByRole("button", { name: "À propos et mesures" }).click()
   const about = page.getByRole("dialog", { name: /^JackIn/ })
   await expect(about.locator(":focus")).toBeVisible()
-  // D'un seul tenant : une fermeture dure 200 ms, le test pourrait la manquer.
-  const closing = await page.evaluate(async () => {
-    const press = (init: KeyboardEventInit) =>
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          bubbles: true,
-          cancelable: true,
-          ...init,
-        }),
-      )
-    press({ key: "Escape", code: "Escape" })
-    await new Promise((resolve) => setTimeout(resolve))
-    const closing = document.querySelectorAll("[role=dialog]").length
-    press({ key: "k", code: "KeyK", ctrlKey: true, keyCode: 75 })
-    return closing
+  // La fermeture dure 200 ms au plus : allongée, le test ne peut pas la manquer.
+  await page.addStyleTag({
+    content: `
+      @keyframes lente { from { opacity: 1 } }
+      [role=dialog][data-ending-style] { animation: lente 2s }`,
   })
-  expect(closing).toBe(1)
+  await page.keyboard.press("Escape")
+  await expect(page.locator("[role=dialog][data-ending-style]")).toHaveCount(1)
+  await page.keyboard.press("Control+k")
   await expect(palette).toBeVisible()
   await expect(page.getByLabel("Session ou action")).toBeFocused()
   // La fin de la fermeture ne reprend pas le clavier à la palette.
-  await expect(page.getByRole("dialog")).toHaveCount(1)
+  await expect(page.locator("[role=dialog]")).toHaveCount(1)
+  await expect(page.getByLabel("Session ou action")).toBeFocused()
   await page.keyboard.type("web2")
   await page.keyboard.press("Enter")
   await expect(shown(page)).toHaveText("web2")
