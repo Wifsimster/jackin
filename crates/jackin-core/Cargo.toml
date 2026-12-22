@@ -1,0 +1,24 @@
+[package]
+name = "jackin-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+futures-util = "0.3.34"
+# `ring` plutôt que `aws-lc-rs` : pas de NASM ni de CMake pour compiler sous Windows.
+russh = { version = "0.66.2", default-features = false, features = [
+  "ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh",
+  "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tracing = "0.1.45"
+url = "2.5.9"
+zeroize = "1.9.2"
+
+[dev-dependencies]
+rand = "0.10"
+tempfile = "3"
+tokio = { version = "1.55.0", features = ["full"] }

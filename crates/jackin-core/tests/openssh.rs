@@ -1,0 +1,308 @@
+//! Tests contre un vrai serveur OpenSSH, lancé sans privilèges sur un port libre.
+#![cfg(unix)]
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use jackin_core::{
+    Auth, BoxFuture, Credits, Error, HostKeyQuestion, Input, Prompter, Questions, Session,
+    SessionOptions,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+};
+
+struct Sshd {
+    child: Child,
+    port: u16,
+    dir: tempfile::TempDir,
+}
+
+impl Drop for Sshd {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn keygen(path: &Path, kind: &str, passphrase: &str) {
+    let done = Command::new("ssh-keygen")
+        .args(["-q", "-t", kind, "-N", passphrase, "-f"])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(done.success());
+}
+
+impl Sshd {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        keygen(&path("host"), "ed25519", "");
+        keygen(&path("id"), "ed25519", "");
+        keygen(&path("id_rsa"), "rsa", "");
+        keygen(&path("id_locked"), "ed25519", "sesame");
+        keygen(&path("id_unknown"), "ed25519", "");
+        let authorized: String = ["id.pub", "id_rsa.pub", "id_locked.pub"]
+            .iter()
+            .map(|name| std::fs::read_to_string(path(name)).unwrap())
+            .collect();
+        std::fs::write(path("authorized_keys"), authorized).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let root = dir.path().display();
+        std::fs::write(
+            path("config"),
+            format!(
+                "Port {port}\nListenAddress 127.0.0.1\nHostKey {root}/host\nPidFile none\n\
+                 AuthorizedKeysFile {root}/authorized_keys\nStrictModes no\n\
+                 PasswordAuthentication no\nAllowTcpForwarding yes\n"
+            ),
+        )
+        .unwrap();
+        let child = Command::new("/usr/sbin/sshd")
+            .args(["-D", "-e", "-f"])
+            .arg(path("config"))
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("sshd est nécessaire pour ces tests");
+        for _ in 0..100 {
+            if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Self { child, port, dir }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    async fn login(&self, key: &str, passphrase: Option<&str>) -> Result<Session, Error> {
+        let user = Command::new("id").arg("-un").output().unwrap().stdout;
+        Session::connect(
+            SessionOptions {
+                host: "127.0.0.1".into(),
+                port: self.port,
+                user: String::from_utf8(user).unwrap().trim().into(),
+                known_hosts: self.file("known_hosts"),
+            },
+            Auth::Key {
+                path: self.file(key),
+                passphrase: passphrase.map(|p| p.to_string().into()),
+            },
+            Arc::new(Trusting),
+        )
+        .await
+    }
+}
+
+struct Trusting;
+
+impl Prompter for Trusting {
+    fn accept_host_key(&self, _: HostKeyQuestion) -> BoxFuture<bool> {
+        Box::pin(async { true })
+    }
+    fn answer(&self, _: Questions) -> BoxFuture<Option<Vec<String>>> {
+        Box::pin(async { None })
+    }
+}
+
+struct Terminal {
+    input: mpsc::UnboundedSender<Input>,
+    screen: Arc<Mutex<Vec<u8>>>,
+    received: Arc<AtomicUsize>,
+    credits: Arc<Credits>,
+    done: tokio::task::JoinHandle<Option<u32>>,
+}
+
+/// `keep` : conserve l'écran et accuse réception aussitôt, comme une interface rapide.
+async fn open(session: &Session, keep: bool) -> Terminal {
+    let shell = session.shell(100, 30).await.unwrap();
+    let (input, commands) = mpsc::unbounded_channel();
+    let credits = Arc::new(Credits::default());
+    let screen = Arc::new(Mutex::new(Vec::new()));
+    let received = Arc::new(AtomicUsize::new(0));
+    let done = tokio::spawn({
+        let (credits, screen, received) = (credits.clone(), screen.clone(), received.clone());
+        async move {
+            let acks = credits.clone();
+            shell
+                .run(commands, credits, move |data| {
+                    received.fetch_add(data.len(), Ordering::SeqCst);
+                    if keep {
+                        acks.acknowledge(data.len());
+                        screen.lock().unwrap().extend_from_slice(&data);
+                    }
+                })
+                .await
+        }
+    });
+    Terminal {
+        input,
+        screen,
+        received,
+        credits,
+        done,
+    }
+}
+
+impl Terminal {
+    fn send(&self, text: &str) {
+        self.input
+            .send(Input::Data(text.as_bytes().to_vec()))
+            .unwrap();
+    }
+
+    async fn wait_for(&self, text: &str) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let screen = String::from_utf8_lossy(&self.screen.lock().unwrap()).into_owned();
+            if screen.contains(text) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "« {text} » absent de :\n{screen}"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_with_and_without_passphrase() {
+    let server = Sshd::start().await;
+    server.login("id", None).await.unwrap();
+    server.login("id_rsa", None).await.unwrap();
+    server.login("id_locked", Some("sesame")).await.unwrap();
+    assert!(matches!(
+        server.login("id_locked", None).await,
+        Err(Error::PassphraseRequired)
+    ));
+    assert!(matches!(
+        server.login("id_unknown", None).await,
+        Err(Error::AuthRejected)
+    ));
+    assert!(matches!(
+        server.login("absente", None).await,
+        Err(Error::PrivateKey { .. })
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_input_resize_utf8_and_exit_code() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, true).await;
+    terminal.send("exec sh\n");
+    terminal.send("echo début-$((40 + 2))-é漢\n");
+    terminal.wait_for("début-42-é漢").await;
+    terminal
+        .input
+        .send(Input::Resize {
+            cols: 132,
+            rows: 50,
+        })
+        .unwrap();
+    terminal.send("stty size\n");
+    terminal.wait_for("50 132").await;
+    terminal.send("exit 7\n");
+    assert_eq!(terminal.done.await.unwrap(), Some(7));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_works_while_the_interface_is_saturated() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, false).await;
+    terminal.send("exec sh\n");
+    terminal.send("yes 0123456789012345678901234567890123456789; echo fini-$((1+1))\n");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // L'interface n'a rien accusé : la mémoire doit rester bornée.
+    let stalled = terminal.received.load(Ordering::SeqCst);
+    assert!(stalled < 2 * 1024 * 1024, "{stalled} octets sans accusé");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(stalled, terminal.received.load(Ordering::SeqCst));
+
+    // Interface lente (~20 Mo/s) : Ctrl+C doit interrompre rapidement.
+    terminal.send("\x03");
+    let start = Instant::now();
+    let mut acked = 0;
+    let mut quiet = Instant::now();
+    while quiet.elapsed() < Duration::from_millis(500) {
+        let total = terminal.received.load(Ordering::SeqCst);
+        if total > acked {
+            let step = (total - acked).min(200 * 1024);
+            terminal.credits.acknowledge(step);
+            acked += step;
+            quiet = Instant::now();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "Ctrl+C sans effet"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tunnel_reaches_the_server_and_closes() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = service.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = service.accept().await {
+            let _ = socket.write_all(b"bonjour").await;
+        }
+    });
+    // Le port distant est déjà pris localement : le tunnel doit en choisir un autre.
+    let tunnel = session.tunnel("localhost".into(), port).await.unwrap();
+    assert_ne!(tunnel.local_port, port);
+    let mut text = String::new();
+    TcpStream::connect(("127.0.0.1", tunnel.local_port))
+        .await
+        .unwrap()
+        .read_to_string(&mut text)
+        .await
+        .unwrap();
+    assert_eq!(text, "bonjour");
+    let local = tunnel.local_port;
+    drop(tunnel);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(TcpStream::connect(("127.0.0.1", local)).await.is_err());
+}
+
+/// Mesure, à lancer à la main : `cargo test --release -- --ignored --nocapture throughput`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "mesure de débit"]
+async fn throughput() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, true).await;
+    let start = Instant::now();
+    terminal.send("exec sh\n");
+    terminal.send("head -c 500000000 /dev/zero | tr '\\0' x; echo fini-$((1+1))\n");
+    while terminal.received.load(Ordering::SeqCst) < 500_000_000 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    println!(
+        "500 Mo en {:.2} s, soit {:.0} Mo/s",
+        start.elapsed().as_secs_f64(),
+        500.0 / start.elapsed().as_secs_f64()
+    );
+}

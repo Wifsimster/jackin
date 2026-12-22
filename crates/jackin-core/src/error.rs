@@ -1,0 +1,41 @@
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Impossible de joindre {address} : {source}")]
+    Connect {
+        address: String,
+        source: std::io::Error,
+    },
+    #[error("Le serveur {0} ne répond pas (délai dépassé)")]
+    Timeout(String),
+    #[error(
+        "La clé du serveur a changé. Connexion bloquée : quelqu'un intercepte peut-être la \
+         connexion, ou le serveur a été réinstallé.\nEmpreinte reçue : {received}\n\
+         Empreinte connue : {known} ({file}, ligne {line})"
+    )]
+    HostKeyChanged {
+        received: String,
+        known: String,
+        file: String,
+        line: usize,
+    },
+    #[error("Clé du serveur refusée")]
+    HostKeyRejected,
+    #[error("Lecture ou écriture de known_hosts impossible : {0}")]
+    KnownHosts(String),
+    #[error("Authentification refusée par le serveur")]
+    AuthRejected,
+    #[error("Authentification annulée")]
+    AuthCancelled,
+    #[error("Cette clé est protégée : saisis sa passphrase")]
+    PassphraseRequired,
+    #[error("Clé privée illisible ({path}) : {reason}")]
+    PrivateKey { path: String, reason: String },
+    #[error("Agent SSH indisponible : {0}")]
+    Agent(String),
+    #[error("Le serveur a refusé d'ouvrir un terminal")]
+    ShellRefused,
+    #[error("Tunnel impossible : {0}")]
+    Tunnel(std::io::Error),
+    #[error("Erreur SSH : {0}")]
+    Ssh(#[from] russh::Error),
+}

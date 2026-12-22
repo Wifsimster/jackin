@@ -1,0 +1,140 @@
+# JackIn, client SSH Windows : plan d'implémentation
+
+État au 2026-12-22. Nom affiché : JackIn ; dépôt et exécutable : `jackin`.
+
+## Goal
+Une console SSH Windows moderne, sombre et réactive, avec gestion des clés et des connexions, moniteur serveur par session et liens ouverts sur le PC. Usage personnel.
+
+## Deliverable
+Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé.
+
+## Décisions
+| Sujet | Décision |
+|---|---|
+| Application | Tauri 2 + React. Budget RAM fixé après mesure à l'étape 1 |
+| Design system | coss ui (Base UI, MIT), thème sombre, densité compacte |
+| Paramétrage | 100 % dans l'application. Le fichier TOML n'est que le stockage |
+| Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
+| `~/.ssh/config` | Import seulement, jamais modifié |
+| Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
+| Vieux algorithmes | Désactivés, activables serveur par serveur |
+| Clés | Référencées dans `~/.ssh` ; passphrases dans le coffre Windows |
+| Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées |
+| Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état) |
+| Démarrage | Restaure les onglets sans se reconnecter automatiquement |
+| Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, code privé |
+| Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
+| Verrouillage | Repose sur la session Windows ; pas de mot de passe maître en V1 |
+| Langue | Français et anglais |
+
+## Terminal : souris et presse-papiers
+Tout est modifiable dans les réglages.
+
+| Geste | Effet |
+|---|---|
+| Clic gauche + glisser | Sélectionne |
+| Double / triple clic | Mot / ligne |
+| Ctrl + clic gauche | Ouvre le lien sur le PC |
+| Clic droit | Copie s'il y a une sélection, sinon colle |
+| Maj + clic droit | Menu contextuel |
+| Ctrl+C | Copie s'il y a une sélection, sinon interrompt |
+| Ctrl+V, Ctrl+Maj+V | Colle |
+| Maj + glisser | Force la sélection dans tmux, vim, htop |
+
+- Un collage de plusieurs lignes demande confirmation.
+- OSC 52 : écriture du presse-papiers autorisée, lecture refusée.
+
+## Liens
+- URL détectées dans le texte et liens OSC 8, avec la vraie destination au survol.
+- Rust n'ouvre que `http`, `https` et `mailto` ; le reste est refusé.
+- `localhost`, `127.0.0.1` et `[::1]` : tunnel automatique (réglage global et par connexion).
+  - Écoute sur `127.0.0.1` uniquement, même port local si libre, sinon un autre.
+  - Tunnels visibles dans l'interface ; fermés avec la session.
+
+## Moniteur serveur
+Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit montant et descendant, uptime, utilisateur, disques.
+
+- Aucun agent à installer : un second canal sur la même connexion SSH, sans nouvelle authentification.
+- Un seul processus `sh` distant qui lit `/proc` toutes les 2 s ; disques toutes les 30 s.
+- `df` limité aux disques locaux et borné dans le temps, pour ne pas bloquer sur un montage réseau mort.
+- Un seul collecteur par connexion, même avec plusieurs panneaux ; suspendu quand la session n'est pas visible.
+- Seuils orange et rouge, intervalle, éléments affichés et ordre : réglables.
+- Linux en V1. Ailleurs, ou si le serveur refuse le canal, la barre se masque sans gêner le terminal.
+
+## Architecture
+- Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.
+- React : affichage et saisie. Ne reçoit jamais de clé privée.
+- Sortie du terminal : canal Tauri binaire, regroupement et contrôle de flux par accusés de traitement xterm.js.
+- Configuration : schéma versionné, migrations, écriture atomique et copie de sauvegarde.
+
+## Versions vérifiées (npm / crates.io, 2026-12-22)
+### Outils
+Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-windows-msvc`
+
+### Rust
+| Crate | Version |
+|---|---|
+| tauri / tauri-build | 2.13.1 / 2.8.1 |
+| tauri-plugin-opener | 2.7.3 |
+| tauri-plugin-clipboard-manager | 2.5.0 |
+| tauri-plugin-dialog | 2.9.0 |
+| tauri-plugin-window-state | 2.5.1 |
+| tauri-plugin-single-instance | 2.5.5 (Rust seul, pas de paquet npm) |
+| tauri-plugin-updater | 2.14.1 |
+| russh | 0.66.2 |
+| tokio | 1.55.0 |
+| serde / serde_json / toml | 1.0.230 / 1.0.157 / 1.2.3 |
+| keyring-core / windows-native-keyring-store | 1.1.0 / 1.1.0 |
+| ssh2-config | 0.10.0 |
+| thiserror / tracing / tracing-subscriber | 2.0.21 / 0.1.45 / 0.3.24 |
+| zeroize / uuid / bytes / url | 1.9.2 / 1.29.3 / 1.12.2 / 2.5.9 |
+
+### Frontend
+| Paquet | Version |
+|---|---|
+| react / react-dom | 19.3.1 |
+| typescript | 7.1.2 |
+| vite / @vitejs/plugin-react | 8.4.5 / 6.3.1 |
+| tailwindcss / @tailwindcss/vite | 4.3.5 |
+| shadcn (CLI) | 4.24.1 |
+| @base-ui/react | 1.10.0 |
+| @tauri-apps/api / cli | 2.13.0 / 2.13.1 |
+| @xterm/xterm | 6.0.0 |
+| @xterm/addon-webgl / fit / search | 0.19.0 / 0.11.0 / 0.16.0 |
+| @xterm/addon-web-links / clipboard / unicode11 | 0.12.0 / 0.2.0 / 0.9.0 |
+| react-resizable-panels | 4.27.7 |
+| zustand / zod | 5.1.1 / 4.6.7 |
+| lucide-react | 1.95.0 |
+| vitest / @playwright/test / @biomejs/biome | 5.1.2 / 1.66.1 / 2.6.11 |
+| Geist / JetBrains Mono (@fontsource-variable) | 5.3.1 / 5.3.1 |
+
+Écartées : Tauri 3 (alpha), xterm 6.1 (bêta), tauri-specta 2 (release candidate).
+Compatibilités déclarées (peer dependencies, MSRV) contrôlées ; compilation réelle à valider à l'étape 1.
+
+## Étapes
+1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
+2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.
+3. **Connexions** : groupes, tags, palette Ctrl+K, import `~/.ssh/config`, bastion, tunnels manuels et automatiques.
+4. **Clés** : génération Ed25519, import, agent, installation sur un serveur, `known_hosts`.
+5. **Moniteur serveur**.
+6. **Réglages** : thèmes, polices, raccourcis, options par connexion, import / export.
+7. **Livraison** : installeur, mises à jour, tests contre un vrai serveur OpenSSH.
+
+## Constraints
+- Windows 10/11 64 bits. Installeur non signé : SmartScreen affichera un avertissement.
+- Aucun secret en clair sur disque ni dans les journaux.
+
+## Non-goals (V1)
+Explorateur SFTP, ouverture de fichiers distants, terminaux locaux (PowerShell, WSL), synchronisation cloud, enregistrement de sessions, comptes, macOS et Linux.
+
+## Acceptance criteria
+1. Connexion par clé avec passphrase, par mot de passe avec 2FA, et à travers un bastion.
+2. Ctrl+clic sur `http://localhost:3000` ouvre la page du serveur dans le navigateur du PC.
+3. `cat` d'un fichier de 500 Mo : l'interface reste utilisable et Ctrl+C répond.
+4. Le moniteur affiche les mêmes valeurs que `free`, `df` et `uptime` ; couper le moniteur n'affecte pas le terminal.
+5. Export puis import sur une installation vierge : connexions et réglages identiques, aucun secret dans l'export par défaut.
+6. Chaque réglage est accessible dans l'application, sans éditer de fichier.
+7. Une clé d'hôte modifiée bloque la connexion.
+
+## Scénario de référence
+`demo-web` (10.0.0.12) est accessible via `demo-bastion`. Ctrl+K, « demo-web », Entrée : la session s'ouvre et la barre affiche ses mesures. `npm run dev` affiche `http://localhost:3000` ; Ctrl+clic crée le tunnel et ouvre la page. L'utilisateur sélectionne une ligne d'erreur, clic droit pour la copier, puis Ctrl+C sans sélection arrête le serveur.
