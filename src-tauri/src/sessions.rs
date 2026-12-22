@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::{
     AppHandle, Manager, State,
     async_runtime::JoinHandle,
+    http::{Request, Response},
     ipc::{Channel, InvokeResponseBody},
 };
 use tauri_plugin_opener::OpenerExt;
@@ -333,11 +334,13 @@ pub fn answer_prompt(
     }
 }
 
-#[tauri::command]
-pub fn send_input(sessions: State<'_, Sessions>, id: String, data: String) {
-    if let Some(live) = lock(&sessions.live).get(&id) {
-        let _ = live.input.send(Input::Data(data.into_bytes()));
+/// Une frappe, envoyée à `input://localhost/<session>`. Pas une commande : voir `backend.ts`.
+pub fn receive_input(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let id = request.uri().path().trim_start_matches('/').to_owned();
+    if let Some(live) = lock(&app.state::<Sessions>().live).get(&id) {
+        let _ = live.input.send(Input::Data(request.into_body()));
     }
+    Response::default()
 }
 
 #[tauri::command]

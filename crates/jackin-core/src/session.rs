@@ -40,6 +40,10 @@ const KEEPALIVE_MAX: usize = 3;
 const MAX_BATCH: usize = 128 * 1024;
 /// Volume envoyé à l'interface sans accusé de traitement avant de suspendre la lecture.
 const HIGH_WATER: usize = 1024 * 1024;
+/// Ce que le serveur peut envoyer d'avance, et qui s'affiche encore après Ctrl+C : avec les 2 Mo de
+/// russh, un PC chargé y passait plus d'une seconde. Les tunnels la partagent, d'où ce compromis :
+/// 11 Mo/s vers un serveur à 20 ms, contre 25 avec 2 Mo et 6 avec 256 Ko.
+const WINDOW: u32 = 512 * 1024;
 
 /// Délai entre deux envois à l'interface. Sous Windows, chacun occupe le fil principal de la fenêtre,
 /// par où passe aussi Ctrl+C : cent par seconde l'ont retenu jusqu'à 14 s.
@@ -172,6 +176,7 @@ impl Session {
             let config = Arc::new(client::Config {
                 keepalive_interval: Some(KEEPALIVE_INTERVAL),
                 keepalive_max: KEEPALIVE_MAX,
+                window_size: WINDOW,
                 preferred: Preferred {
                     key: requested.clone().into(),
                     ..Preferred::DEFAULT

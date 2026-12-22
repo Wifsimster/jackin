@@ -42,6 +42,9 @@ fn main() {
             }
             Ok(())
         })
+        .register_uri_scheme_protocol("input", |context, request| {
+            sessions::receive_input(context.app_handle(), request)
+        })
         .invoke_handler(tauri::generate_handler![
             diagnostics::interface_ready,
             diagnostics::measure,
@@ -65,7 +68,6 @@ fn main() {
             library::import_sessions,
             sessions::start_session,
             sessions::answer_prompt,
-            sessions::send_input,
             sessions::resize,
             sessions::acknowledge,
             sessions::set_monitor,

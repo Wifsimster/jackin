@@ -1,4 +1,4 @@
-import { Channel, invoke } from "@tauri-apps/api/core"
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { InputQueue } from "@/lib/input-queue"
@@ -141,8 +141,16 @@ export class Session {
   readonly id = crypto.randomUUID()
   private unacknowledged = 0
   private started: Promise<unknown> | undefined
+  /**
+   * Sans `invoke` : ses en-têtes obligent le navigateur à demander d'abord une autorisation, toutes
+   * les 5 s. Sous Windows, cette demande a retenu Ctrl+C plusieurs secondes.
+   */
   private readonly input = new InputQueue((data) =>
-    invoke("send_input", { id: this.id, data }),
+    fetch(convertFileSrc(this.id, "input"), {
+      method: "POST",
+      mode: "no-cors",
+      body: data,
+    }),
   )
 
   start(
