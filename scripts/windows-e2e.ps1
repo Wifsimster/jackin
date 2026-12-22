@@ -54,5 +54,6 @@ try {
   "photo windows-e2e/bureau.png" | pwsh -NoProfile -File scripts/windows-hand.ps1
   throw
 } finally {
-  if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+  # Le scénario relance JackIn : ce n'est plus forcément celui d'ici.
+  Stop-Process -Name jackin -Force -ErrorAction SilentlyContinue
 }

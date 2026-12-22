@@ -4,11 +4,14 @@ import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
-import { openedWindow } from "./windows-page.mjs"
+import { closedWindow, openedWindow } from "./windows-page.mjs"
 
 /** Au-delà, la version est refusée. Valeurs et mesures de départ dans docs/PLAN.md. */
 const BUDGET = {
-  startupMs: 15_000,
+  /** WebView2 lu pour la première fois : dépend surtout du disque. N'arrête qu'un vrai blocage. */
+  firstStartupMs: 45_000,
+  /** Meilleure des relances. */
+  startupMs: 3_000,
   appMb: 60,
   totalMb: 450,
   /** Pendant l'affichage de 500 Mo. */
@@ -16,7 +19,7 @@ const BUDGET = {
   interruptMs: 5_000,
 }
 
-const page = await openedWindow()
+let page = await openedWindow()
 const shot = (name) => page.screenshot({ path: `windows-e2e/${name}.png` })
 const screen = async () =>
   (await page.locator(".xterm-rows").innerText()).replaceAll("\u00a0", " ")
@@ -100,7 +103,8 @@ try {
     assert.notEqual(await bar.getByRole("group", { name: "Hôte" }).innerText(), "")
   console.log("Moniteur :", (await bar.isVisible()) ? await bar.innerText() : "absent")
   await shot("2-terminal")
-  compare(await measured())
+  const { startupMs: firstStartupMs, ...memory } = await measured()
+  compare({ firstStartupMs, ...memory })
 
   // La barre de titre est dessinée par la page, mais Windows doit y reconnaître la sienne.
   const hand = await openHand()
@@ -322,6 +326,17 @@ try {
   await hand("ctrl+maj+w")
   await opened.nth(1).waitFor({ state: "detached" })
   await isShown(0)
+
+  // Un ralentissement de JackIn touche toutes les relances, un à-coup de la machine rarement les trois.
+  const startups = []
+  for (let i = 0; i < 3; i++) {
+    await closedWindow(page)
+    spawn(`${process.env.LOCALAPPDATA}\\JackIn\\jackin.exe`, { detached: true, stdio: "ignore" })
+    page = await openedWindow()
+    startups.push((await measured()).startupMs)
+  }
+  console.log(`Relances : ${startups.join(", ")} ms`)
+  compare({ startupMs: Math.min(...startups) })
 
   assert.deepEqual(exceeded, [], "budget dépassé")
 } catch (error) {
