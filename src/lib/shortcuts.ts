@@ -44,11 +44,12 @@ export function useShortcuts(
 ) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const shortcut = readShortcut(event)
-    if (shortcut === null || !isFree()) return
+    if (shortcut === null) return
+    // Même refusé, un raccourci ne part pas au serveur.
     event.preventDefault()
     event.stopPropagation()
     // Une touche maintenue ne doit pas fermer toutes les sessions.
-    if (!event.repeat) run(shortcut)
+    if (!event.repeat && isFree()) run(shortcut)
   })
   useEffect(() => {
     // Phase de capture : avant le terminal, qui enverrait la touche au serveur.
