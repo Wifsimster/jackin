@@ -101,6 +101,7 @@
 }
 
 .dark {
+    color-scheme: dark;
     --background: #0a0d0b;
     --foreground: var(--color-neutral-100);
     --card: #0f1210;
@@ -152,5 +153,20 @@
   body,
   #root {
     @apply h-full overflow-hidden font-sans;
+  }
+
+  /* Même poignée que ScrollArea, sans rail ni flèches. */
+  ::-webkit-scrollbar {
+    @apply size-2;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full border border-transparent bg-foreground/20 bg-clip-padding hover:bg-foreground/35 active:bg-foreground/45;
+  }
+  ::-webkit-scrollbar-corner {
+    @apply bg-transparent;
+  }
+  /* xterm dessine la sienne et fixe sa largeur en ligne ; couleurs dans son thème. */
+  .xterm .scrollbar > .slider {
+    @apply left-1.5! w-2! rounded-full border border-transparent bg-clip-padding!;
   }
 }
