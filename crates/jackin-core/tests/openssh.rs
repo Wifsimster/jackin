@@ -266,6 +266,22 @@ async fn shell_input_resize_utf8_and_exit_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_trickle_of_lines_reaches_the_interface_in_groups() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let shell = session.shell(100, 30).await.unwrap();
+    let (input, commands) = mpsc::unbounded_channel();
+    let script = "i=0; while [ $i -lt 500 ]; do echo $i; sleep 0.001; i=$((i+1)); done";
+    let command = format!("exec sh -c '{script}'\n");
+    input.send(Input::Data(command.into())).unwrap();
+    let (mut sent, start) = (0, Instant::now());
+    shell.run(commands, Arc::default(), |_| sent += 1).await;
+    // Un envoi au plus toutes les 10 ms, et le premier tout de suite.
+    let most = start.elapsed().as_millis() / 10 + 1;
+    assert!(sent <= most, "{sent} envois au lieu de {most} au plus");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ctrl_c_works_while_the_interface_is_saturated() {
     let server = Sshd::start().await;
     let session = server.login("id", None).await.unwrap();

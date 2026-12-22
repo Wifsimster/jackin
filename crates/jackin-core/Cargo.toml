@@ -7,7 +7,6 @@ publish = false
 
 [dependencies]
 data-encoding = "2.11.1"
-futures-util = "0.3.34"
 hmac = "0.13.0"
 rand = "0.10"
 # `ring` plutôt que `aws-lc-rs` : pas de NASM ni de CMake pour compiler sous Windows.

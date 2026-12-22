@@ -8,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use futures_util::FutureExt;
 use russh::{
     ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred,
     client::{self, Handle, Msg},
@@ -19,7 +18,7 @@ use russh::{
 use tokio::{
     net::TcpStream,
     sync::{Mutex, Notify, mpsc},
-    time::timeout,
+    time::{Instant, timeout, timeout_at},
 };
 
 use crate::{
@@ -39,6 +38,9 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(120);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_MAX: usize = 3;
 const MAX_BATCH: usize = 128 * 1024;
+/// Entre deux envois à l'interface. OpenSSH pour Windows envoie un gros fichier ligne par ligne :
+/// sans ce délai, des milliers de petits messages attendent et Ctrl+C n'agit qu'après eux.
+const OUTPUT_INTERVAL: Duration = Duration::from_millis(10);
 /// Volume envoyé à l'interface sans accusé de traitement avant de suspendre la lecture.
 const HIGH_WATER: usize = 1024 * 1024;
 
@@ -330,11 +332,12 @@ impl Shell {
         let reader = async {
             let mut status = None;
             let mut batch = Vec::new();
+            let mut next_output = Instant::now();
             loop {
                 credits.wait_for_room().await;
                 let mut next = read.wait().await;
                 let mut ended = false;
-                // Regroupe ce qui est déjà arrivé, sans jamais retarder un écho isolé.
+                // Regroupe un flot de petits morceaux, sans jamais retarder un écho isolé.
                 loop {
                     match next {
                         Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
@@ -350,14 +353,15 @@ impl Shell {
                     if batch.len() >= MAX_BATCH {
                         break;
                     }
-                    match read.wait().now_or_never() {
-                        Some(message) => next = message,
-                        None => break,
+                    match timeout_at(next_output, read.wait()).await {
+                        Ok(message) => next = message,
+                        Err(_) => break,
                     }
                 }
                 if !batch.is_empty() {
                     credits.pending.fetch_add(batch.len(), Ordering::AcqRel);
                     output(std::mem::take(&mut batch));
+                    next_output = Instant::now() + OUTPUT_INTERVAL;
                 }
                 if ended {
                     return status;
