@@ -1,13 +1,21 @@
 import { expect, test } from "vitest"
 import type { SavedSession } from "./backend"
 import {
+  accepts,
   address,
   buildTree,
   type Draft,
+  type Drop,
+  displayName,
+  type Entry,
   emptySession,
+  entryKey,
+  type Folder,
   filterLibrary,
   folderKeys,
   fromDraft,
+  isFolder,
+  orderAfter,
   rebaseKeys,
   toDraft,
 } from "./sessions"
@@ -29,6 +37,21 @@ const session = (
 
 const folder = (...path: string[]) => ({ path, icon: path.join("-") })
 
+const names = (folder: Folder | undefined) =>
+  folder?.entries.map((e) => (isFolder(e) ? `${e.name}/` : displayName(e)))
+const find = (folder: Folder, name: string) => {
+  const found = folder.entries.find(
+    (e) => (isFolder(e) ? e.name : displayName(e)) === name,
+  )
+  if (!found) throw new Error(`${name} absent`)
+  return found
+}
+const inside = (folder: Folder, name: string) => {
+  const found = find(folder, name)
+  if (!isFolder(found)) throw new Error(`${name} n'est pas un dossier`)
+  return found
+}
+
 test("l'arbre suit les dossiers et trie les nombres", () => {
   const tree = buildTree({
     folders: [folder("Prod", "Données"), folder("Prod"), folder("Vide")],
@@ -39,14 +62,71 @@ test("l'arbre suit les dossiers et trie les nombres", () => {
       session("seul"),
     ],
   })
-  expect(tree.folders.map((f) => f.icon)).toEqual(["Prod", "Vide"])
-  expect(tree.sessions.map((s) => s.name)).toEqual(["seul"])
-  const [prod] = tree.folders
-  expect(prod?.sessions.map((s) => s.name)).toEqual(["web2", "web10"])
+  expect(names(tree)).toEqual(["Prod/", "Vide/", "seul"])
+  const prod = inside(tree, "Prod")
+  expect(prod.icon).toBe("Prod")
+  expect(names(prod)).toEqual(["Données/", "web2", "web10"])
   expect(folderKeys(["Prod", "Données"])).toEqual([
-    prod?.key,
-    prod?.folders[0]?.key,
+    prod.key,
+    inside(prod, "Données").key,
   ])
+})
+
+test("l'ordre choisi passe avant les noms, les nouveautés à la fin", () => {
+  const tree = buildTree({
+    folders: [{ ...folder("Prod"), position: 1 }, folder("Neuf")],
+    sessions: [
+      session("ajout"),
+      session("a", [], { position: 2 }),
+      session("z", [], { position: 0 }),
+    ],
+  })
+  expect(names(tree)).toEqual(["z", "Prod/", "a", "Neuf/", "ajout"])
+})
+
+test("un élément lâché prend sa place parmi tous ses voisins", () => {
+  const library = {
+    folders: [folder("Prod"), folder("Prod", "Web"), folder("Test")],
+    sessions: [session("a", ["Prod"]), session("b", ["Prod"]), session("c")],
+  }
+  const tree = buildTree(library)
+  const prod = inside(tree, "Prod")
+  const beside = (entry: Entry, after: boolean) => ({
+    key: entryKey(entry),
+    after,
+  })
+  const web = { folder: ["Prod", "Web"] }
+  const [a, b, c] = ["a", "b", "c"].map((id) => ({ session: id }))
+  const order = (moved: Entry, drop: Drop) => orderAfter(library, moved, drop)
+
+  const afterA = { folder: ["Prod"], beside: beside(find(prod, "a"), true) }
+  expect(order(find(tree, "c"), afterA)).toEqual([web, a, c, b])
+  // Un dossier qui arrive est désigné par son nouveau chemin.
+  expect(order(find(tree, "Test"), afterA)).toEqual([
+    web,
+    a,
+    { folder: ["Prod", "Test"] },
+    b,
+  ])
+  const first = { folder: ["Prod"], beside: beside(find(prod, "Web"), false) }
+  expect(order(find(prod, "b"), first)).toEqual([b, web, a])
+  // Déjà à cette place, ou lâché sur le dossier sans viser de place.
+  expect(order(find(prod, "b"), afterA)).toBeNull()
+  expect(order(find(tree, "c"), { folder: ["Prod"] })).toEqual([])
+})
+
+test("un dossier ne se lâche ni dans lui-même ni à côté de lui-même", () => {
+  const tree = buildTree({
+    folders: [folder("Prod"), folder("Prod", "Web"), folder("Production")],
+    sessions: [],
+  })
+  const prod = inside(tree, "Prod")
+  expect(accepts({ folder: ["Prod"] }, prod)).toBe(false)
+  expect(accepts({ folder: ["Prod", "Web"] }, prod)).toBe(false)
+  expect(accepts({ folder: ["Production"] }, prod)).toBe(true)
+  const beside = { key: prod.key, after: true }
+  expect(accepts({ folder: [], beside }, prod)).toBe(false)
+  expect(accepts({ folder: [], beside }, inside(prod, "Web"))).toBe(true)
 })
 
 test("la recherche ignore accents, casse et ordre des mots", () => {

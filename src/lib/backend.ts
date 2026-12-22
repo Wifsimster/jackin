@@ -14,10 +14,15 @@ export type SavedSession = Hop & {
   /** Vide pour l'icône par défaut. */
   icon: string
   folder: string[]
+  /** Place dans le dossier, absente tant que son ordre n'a pas été choisi. */
+  position?: number
   jumps: Hop[]
 }
 
-export type SavedFolder = { path: string[]; icon: string }
+export type SavedFolder = { path: string[]; icon: string; position?: number }
+
+/** Une session par son identifiant, ou un dossier par son chemin. */
+export type Item = { session: string } | { folder: string[] }
 
 /** Les dossiers y sont tous, y compris vides. */
 export type Library = { folders: SavedFolder[]; sessions: SavedSession[] }
@@ -205,6 +210,9 @@ export const deleteSession = (id: string) => invoke("delete_session", { id })
 /** `from` est l'emplacement actuel du dossier, `null` pour le créer. */
 export const saveFolder = (from: string[] | null, folder: SavedFolder) =>
   invoke("save_folder", { from, folder })
+/** `order` range tout le dossier d'arrivée ; vide, il garde son ordre. */
+export const moveItem = (item: Item, folder: string[], order: Item[]) =>
+  invoke("move_item", { item, folder, order })
 /** Avec `keepContent`, le contenu remonte d'un niveau. */
 export const deleteFolder = (path: string[], keepContent: boolean) =>
   invoke("delete_folder", { path, keepContent })

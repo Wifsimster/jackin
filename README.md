@@ -46,7 +46,7 @@ Vous venez de MobaXterm ? Le bouton « Importer depuis MobaXterm » reprend vos 
 
 ### Ranger ses serveurs à sa façon
 
-Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour le repérer d'un coup d'œil. La recherche retrouve un serveur en quelques lettres.
+Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour le repérer d'un coup d'œil. Glissez un serveur ou un dossier à la souris pour le mettre où vous voulez. La recherche retrouve un serveur en quelques lettres.
 
 ![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
 

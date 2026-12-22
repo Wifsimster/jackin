@@ -1,6 +1,7 @@
 import type {
   Auth,
   Hop,
+  Item,
   Library,
   SavedFolder,
   SavedSession,
@@ -11,9 +12,16 @@ export type Folder = SavedFolder & {
   name: string
   /** Chemin complet, unique, pour retenir les dossiers ouverts. */
   key: string
-  folders: Folder[]
-  sessions: SavedSession[]
+  /** Sous-dossiers et sessions, dans l'ordre affiché. */
+  entries: Entry[]
 }
+export type Entry = Folder | SavedSession
+
+export const isFolder = (entry: Entry): entry is Folder => "entries" in entry
+export const entryKey = (entry: Entry) =>
+  isFolder(entry) ? entry.key : entry.id
+export const toItem = (entry: Entry): Item =>
+  isFolder(entry) ? { folder: entry.path } : { session: entry.id }
 
 export const displayName = (session: SavedSession) =>
   session.name || address(session)
@@ -56,37 +64,83 @@ export function filterLibrary(library: Library, query: string): Library {
   return { folders, sessions }
 }
 
+/** Ce qui a été placé à la main d'abord, puis les dossiers et les sessions par nom. */
+const compareEntries = (a: Entry, b: Entry) => {
+  const last = Number.MAX_SAFE_INTEGER
+  const name = (entry: Entry) =>
+    isFolder(entry) ? entry.name : displayName(entry)
+  return (
+    (a.position ?? last) - (b.position ?? last) ||
+    Number(isFolder(b)) - Number(isFolder(a)) ||
+    compare(name(a), name(b))
+  )
+}
+
+const subfolder = (folder: Folder, name: string) =>
+  folder.entries.filter(isFolder).find((child) => child.name === name)
+
 export function buildTree({ folders, sessions }: Library): Folder {
   const node = (path: string[]): Folder => ({
     name: path.at(-1) ?? "",
     key: folderKey(path),
     path,
     icon: "",
-    folders: [],
-    sessions: [],
+    entries: [],
   })
   const root = node([])
   const at = (path: string[]) => {
     let folder = root
     for (const [index, name] of path.entries()) {
-      let child = folder.folders.find((f) => f.name === name)
+      let child = subfolder(folder, name)
       if (!child) {
         child = node(path.slice(0, index + 1))
-        folder.folders.push(child)
+        folder.entries.push(child)
       }
       folder = child
     }
     return folder
   }
-  for (const { path, icon } of folders) at(path).icon = icon
-  for (const session of sessions) at(session.folder).sessions.push(session)
+  for (const { path, icon, position } of folders)
+    Object.assign(at(path), { icon, position })
+  for (const session of sessions) at(session.folder).entries.push(session)
   const sort = (folder: Folder) => {
-    folder.folders.sort((a, b) => compare(a.name, b.name))
-    folder.sessions.sort((a, b) => compare(displayName(a), displayName(b)))
-    folder.folders.forEach(sort)
+    folder.entries.sort(compareEntries)
+    folder.entries.filter(isFolder).forEach(sort)
   }
   sort(root)
   return root
+}
+
+/** Où un élément est lâché : à côté d'un autre, ou sur le dossier, sans place précise. */
+export type Drop = {
+  folder: string[]
+  beside?: { key: string; after: boolean }
+}
+
+/** Un dossier ne va pas dans lui-même, et rien ne se place par rapport à soi. */
+export const accepts = ({ folder, beside }: Drop, moved: Entry) =>
+  beside?.key !== entryKey(moved) &&
+  !(isFolder(moved) && isInside(folder, moved.path))
+
+/**
+ * Ordre du dossier d'arrivée une fois l'élément lâché : vide si le dossier garde le sien, `null` si
+ * rien ne change. Part de toute la bibliothèque : une recherche peut cacher des voisins.
+ */
+export function orderAfter(library: Library, moved: Entry, drop: Drop) {
+  const { folder, beside } = drop
+  if (!beside) return []
+  const { entries } = folder.reduce(
+    (parent, name) => subfolder(parent, name) ?? parent,
+    buildTree(library),
+  )
+  const others = entries.filter((e) => entryKey(e) !== entryKey(moved))
+  const index = others.findIndex((e) => entryKey(e) === beside.key)
+  const landed = isFolder(moved)
+    ? { ...moved, path: [...folder, moved.name] }
+    : moved
+  const order = others.toSpliced(index + Number(beside.after), 0, landed)
+  const keys = (list: Entry[]) => list.map(entryKey).join()
+  return keys(order) === keys(entries) ? null : order.map(toItem)
 }
 
 export const folderKeys = (folder: string[]) => {
@@ -95,7 +149,7 @@ export const folderKeys = (folder: string[]) => {
     keys.push(JSON.stringify([keys.at(-1) ?? "", name]))
   return keys
 }
-const folderKey = (folder: string[]) => folderKeys(folder).at(-1) ?? ""
+export const folderKey = (folder: string[]) => folderKeys(folder).at(-1) ?? ""
 
 /** Un dossier déplié le reste quand il est renommé ou déplacé. */
 export function rebaseKeys(

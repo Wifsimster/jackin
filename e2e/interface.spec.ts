@@ -12,9 +12,10 @@ declare global {
       name: string
       icon: string
       folder: string[]
+      position?: number
       auth: unknown
     }[]
-    folders: { path: string[]; icon: string }[]
+    folders: { path: string[]; icon: string; position?: number }[]
     keys: Record<string, unknown>[]
     agent: string[] | null
     finish: (error?: string) => void
@@ -63,12 +64,13 @@ async function fakeBackend(page: Page) {
     }
     /** Comme Rust : les dossiers cités par une session existent, une seule fois. */
     const complete = () => {
-      const all = new Map<string, { path: string[]; icon: string }>()
-      const add = (path: string[], icon = "") => {
+      const all = new Map(
+        window.folders.map((f) => [JSON.stringify(f.path), f]),
+      )
+      const add = (path: string[]) => {
         const key = JSON.stringify(path)
-        if (!all.has(key)) all.set(key, { path, icon })
+        if (!all.has(key)) all.set(key, { path, icon: "" })
       }
-      for (const { path, icon } of window.folders) add(path, icon)
       for (const path of [
         ...window.folders.map((f) => f.path),
         ...window.saved.map((s) => s.folder),
@@ -104,6 +106,36 @@ async function fakeBackend(page: Page) {
           if (from) move(from, folder.path)
           window.folders = window.folders.filter((f) => !same(f.path))
           window.folders.push(folder)
+          return null
+        }
+        case "move_item": {
+          type Item = { session?: string; folder?: string[] }
+          const item = args.item as Item
+          const folder = args.folder as string[]
+          const place = ({ session, folder }: Item, position?: number) => {
+            for (const s of window.saved)
+              if (s.id === session) s.position = position
+            for (const f of window.folders)
+              if (JSON.stringify(f.path) === JSON.stringify(folder))
+                f.position = position
+          }
+          const name = item.folder?.at(-1)
+          if (item.folder && name) {
+            const to = [...folder, name]
+            const known = window.folders.map((f) => JSON.stringify(f.path))
+            const from = JSON.stringify(item.folder)
+            if (from !== JSON.stringify(to)) {
+              if (known.includes(JSON.stringify(to)))
+                throw `Le dossier « ${name} » existe déjà à cet endroit`
+              move(item.folder, to)
+            }
+            place({ folder: to })
+          }
+          for (const s of window.saved)
+            if (s.id === item.session) s.folder = folder
+          place({ session: item.session })
+          for (const [index, i] of (args.order as Item[]).entries())
+            place(i, index)
           return null
         }
         case "delete_folder": {
@@ -555,6 +587,124 @@ test("créer, renommer, déplacer et supprimer des dossiers", async ({
     "base de données",
     "labo",
   ])
+})
+
+test("glisser une session ou un dossier le place où on veut", async ({
+  page,
+}) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  const button = (name: string | RegExp) =>
+    saved.getByRole("button", { name, exact: true })
+  /** Lignes affichées, de haut en bas. */
+  const rows = () =>
+    saved
+      .locator("li button:not([aria-label])")
+      .evaluateAll((all) =>
+        all.map((b) => b.querySelector("span.truncate")?.textContent),
+      )
+  /** Prend une ligne et la tient sur une autre, à cette hauteur de 0 à 1. */
+  const hold = async (
+    from: string | RegExp,
+    to: string | RegExp,
+    at: number,
+  ) => {
+    await button(from).hover()
+    await page.mouse.down()
+    const box = await button(to).boundingBox()
+    if (!box) throw new Error(`${to} absent`)
+    const y = box.y + box.height * at
+    await page.mouse.move(box.x + 60, y - 2, { steps: 4 })
+    await page.mouse.move(box.x + 60, y, { steps: 2 })
+  }
+  const line = saved.locator("[data-slot=drop-line]")
+  const drag = async (
+    from: string | RegExp,
+    to: string | RegExp,
+    at: number,
+  ) => {
+    await hold(from, to, at)
+    await page.mouse.up()
+    await expect(line).toBeHidden()
+  }
+  await button("Prod").click()
+  await button("Web").click()
+  await expect
+    .poll(rows)
+    .toEqual(["Prod", "Web", "web2", "web10", "base de données", "Tests"])
+
+  // Dans son dossier, puis dans un autre, au-dessus des sous-dossiers.
+  await drag(/^web10/, /^web2/, 0.1)
+  await expect
+    .poll(rows)
+    .toEqual(["Prod", "Web", "web10", "web2", "base de données", "Tests"])
+  await button(/^Modifier web2/).click()
+  const field = page.getByLabel("Dossier", { exact: true })
+  await expect(field).toHaveValue("Prod / Web")
+  await hold(/^web2/, "Web", 0.1)
+  await expect(line).toBeVisible()
+  await page.screenshot({ path: "test-results/glisser-ligne.png" })
+  await page.mouse.up()
+  await expect
+    .poll(rows)
+    .toEqual(["Prod", "web2", "Web", "web10", "base de données", "Tests"])
+  // Le formulaire ouvert suit : l'enregistrer ne la remet pas à l'ancienne place.
+  await expect(field).toHaveValue("Prod")
+
+  // S'attarder sur un dossier replié l'ouvre.
+  await hold(/^base de données/, "Tests", 0.5)
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/glisser-dossier.png" })
+  await expect(button(/^labo/)).toBeVisible()
+  await page.mouse.up()
+  await expect
+    .poll(rows)
+    .toEqual([
+      "Prod",
+      "web2",
+      "Web",
+      "web10",
+      "Tests",
+      "base de données",
+      "labo",
+    ])
+
+  // Un dossier déplié part avec son contenu et le reste ; sous la liste, il va à la fin.
+  await button("Web").hover()
+  await page.mouse.down()
+  const end = await button(/^labo/).boundingBox()
+  await page.mouse.move(80, (end?.y ?? 0) + 90, { steps: 5 })
+  await page.mouse.up()
+  await expect
+    .poll(rows)
+    .toEqual([
+      "Prod",
+      "web2",
+      "Tests",
+      "base de données",
+      "labo",
+      "Web",
+      "web10",
+    ])
+
+  // Un dossier refuse d'aller dans lui-même ; Échap abandonne.
+  const moves = () =>
+    page.evaluate(
+      () => window.calls.filter((c) => c.command === "move_item").length,
+    )
+  const before = await moves()
+  await drag("Web", /^web10/, 0.5)
+  await hold(/^labo/, /^web2/, 0.1)
+  await expect(line).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(line).toBeHidden()
+  await page.mouse.up()
+  expect(await moves()).toBe(before)
+
+  // Un clic reste un clic.
+  await button(/^web2/).click()
+  await expect.poll(() => started(page)).toEqual(["10.0.0.2"])
 })
 
 test("la barre latérale s'élargit et retient sa largeur", async ({ page }) => {
