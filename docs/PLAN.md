@@ -13,6 +13,8 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 |---|---|
 | Application | Tauri 2 + React. Budget RAM fixé après mesure à l'étape 1 |
 | Design system | coss ui (Base UI, MIT), thème sombre, densité compacte |
+| Identité | « Fiche » : invite et fiche jack, vert phosphore `#3dfc8a` sur noir, Geist et JetBrains Mono. Logo simplifié jusqu'à 24 pixels |
+| Animation de lancement | La fiche se branche une fois l'interface prête, 1,3 s environ. Le premier geste l'écarte ; absente si Windows désactive les effets d'animation |
 | Paramétrage | 100 % dans l'application. Le fichier TOML n'est que le stockage |
 | Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
 | Sessions | Barre latérale : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session |
