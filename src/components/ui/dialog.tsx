@@ -12,7 +12,25 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 export const DialogCreateHandle: typeof DialogPrimitive.createHandle =
   DialogPrimitive.createHandle;
 
-export const Dialog: typeof DialogPrimitive.Root = DialogPrimitive.Root;
+/** La barre de titre est hors du dialogue, mais y cliquer ne doit pas le fermer. */
+export function Dialog({
+  onOpenChange,
+  ...props
+}: DialogPrimitive.Root.Props): React.ReactElement {
+  return (
+    <DialogPrimitive.Root
+      {...props}
+      onOpenChange={(open, details) => {
+        const { target } = details.event;
+        const around =
+          target instanceof Element &&
+          target.closest("[data-slot=dialog-viewport]");
+        if (details.reason === "outside-press" && !around) details.cancel();
+        else onOpenChange?.(open, details);
+      }}
+    />
+  );
+}
 
 export const DialogPortal: typeof DialogPrimitive.Portal =
   DialogPrimitive.Portal;
@@ -36,7 +54,7 @@ export function DialogBackdrop({
   return (
     <DialogPrimitive.Backdrop
       className={cn(
-        "fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute",
+        "fixed inset-0 top-9 z-50 bg-black/32 backdrop-blur-sm transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute",
         className,
       )}
       data-slot="dialog-backdrop"
@@ -52,7 +70,7 @@ export function DialogViewport({
   return (
     <DialogPrimitive.Viewport
       className={cn(
-        "fixed inset-0 z-50 grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
+        "fixed inset-0 top-9 z-50 grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
         className,
       )}
       data-slot="dialog-viewport"

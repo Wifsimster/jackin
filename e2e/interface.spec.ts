@@ -7,6 +7,9 @@ declare global {
     clipboard: string
     output: (text: string) => void
     emit: (event: unknown) => void
+    /** Un événement de Rust destiné à toute la fenêtre. */
+    fire: (event: string, payload: unknown) => void
+    maximized: boolean
     saved: {
       id: string
       name: string
@@ -47,7 +50,11 @@ async function fakeBackend(page: Page) {
       },
       ...more,
     })
-    let callback = 0
+    const callbacks: ((message: unknown) => void)[] = []
+    const listeners: Record<string, number> = {}
+    window.fire = (event, payload) =>
+      callbacks[listeners[event] ?? -1]?.({ payload })
+    window.maximized = false
     const isInside = (path: string[], folder: string[]) =>
       folder.every((name, index) => path[index] === name)
     const move = (from: string[], to: string[]) => {
@@ -90,6 +97,11 @@ async function fakeBackend(page: Page) {
             )
           window.emit = (event) => (args.events as FakeChannel).onmessage(event)
           return null
+        case "plugin:event|listen":
+          listeners[String(args.event)] = Number(args.handler)
+          return args.handler
+        case "plugin:window|is_maximized":
+          return window.maximized
         case "read_library":
           complete()
           return structuredClone({
@@ -249,8 +261,10 @@ async function fakeBackend(page: Page) {
     }
     Object.assign(window, {
       __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
         invoke,
-        transformCallback: () => ++callback,
+        transformCallback: (handler: (message: unknown) => void) =>
+          callbacks.push(handler) - 1,
         unregisterCallback: () => {},
       },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -1469,6 +1483,62 @@ test("un tunnel impossible est expliqué", async ({ page }) => {
     page.getByText("Rien ne répond sur localhost:3000"),
   ).toBeVisible()
   await expect(page.getByText("Tunnel ouvert")).toBeHidden()
+})
+
+test("la barre de titre montre la session et pilote la fenêtre", async ({
+  page,
+}) => {
+  await connect(page)
+  const bar = page.getByRole("banner")
+  await expect(bar.getByText("bob@demo-web:2222")).toBeVisible()
+
+  // Sous Windows, une fenêtre posée sur les boutons reçoit la souris : il lui faut leur taille.
+  const area = await bar.locator("div:has(> button)").boundingBox()
+  const placed = await page.evaluate(
+    () =>
+      window.calls.findLast((c) => c.command === "place_window_buttons")?.args,
+  )
+  expect(placed).toEqual({ width: area?.width, height: area?.height })
+  expect((area?.x ?? 0) + (area?.width ?? 0)).toBe(1200)
+  await page.evaluate(() => window.fire("window-button-hover", "close"))
+  await expect(bar.getByLabel("Fermer la fenêtre")).toHaveAttribute(
+    "data-hovered",
+  )
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/barre-de-titre.png" })
+  await page.evaluate(() => window.fire("window-button-hover", null))
+  await expect(bar.locator("[data-hovered]")).toHaveCount(0)
+
+  await bar.getByLabel("Agrandir la fenêtre").click()
+  await page.evaluate(() => {
+    window.maximized = true
+    window.dispatchEvent(new Event("resize"))
+  })
+  await bar.getByLabel("Restaurer la fenêtre").click()
+  await bar.getByLabel("Réduire la fenêtre").click()
+  await bar.getByLabel("Fermer la fenêtre").click()
+  const pressed = await page.evaluate(() =>
+    window.calls
+      .filter((c) => c.command === "press_window_button")
+      .map((c) => c.args.button),
+  )
+  expect(pressed).toEqual(["maximize", "maximize", "minimize", "close"])
+  await page.mouse.click(300, 18)
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+
+  // Attraper la fenêtre pendant une question n'y répond pas.
+  await page.evaluate(() =>
+    window.emit({ type: "secret", id: 6, label: "Code", refused: false }),
+  )
+  const code = page.getByLabel("Code")
+  await code.fill("12")
+  await page.mouse.click(300, 18)
+  await expect(code).toBeFocused()
+  await page.mouse.click(300, 700)
+  await expect(code).toBeHidden()
+  expect(await answers(page)).toEqual([
+    { id: 6, answers: null, remember: false },
+  ])
 })
 
 test("le journal s'ouvre depuis À propos", async ({ page }) => {

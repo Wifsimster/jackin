@@ -49,15 +49,21 @@ async function center(locator, at = 0.5) {
   const [left, top] = await page.evaluate(() => [window.screenX, window.screenY])
   return `${Math.round(left + x + width / 2)} ${Math.round(top + y + height * at)}`
 }
-/** Fait un vrai geste et retourne son heure. */
+/** Ce que Rust sait de la fenêtre. */
+const inWindow = (question) =>
+  page.evaluate(
+    (command) => window.__TAURI_INTERNALS__.invoke(command, { label: "main" }),
+    `plugin:window|${question}`,
+  )
+/** Fait un vrai geste et retourne la réponse de windows-hand.ps1. */
 async function openHand() {
   const { stdin, stdout } = spawn("pwsh", ["-NoProfile", "-File", "scripts/windows-hand.ps1"], {
     stdio: ["pipe", "pipe", "inherit"],
   })
-  const times = createInterface({ input: stdout })[Symbol.asyncIterator]()
+  const answers = createInterface({ input: stdout })[Symbol.asyncIterator]()
   const gesture = async (line) => {
     stdin.write(`${line}\n`)
-    return Number((await times.next()).value)
+    return Number((await answers.next()).value)
   }
   await gesture("prêt ?")
   return gesture
@@ -96,9 +102,55 @@ try {
   await shot("2-terminal")
   compare(await measured())
 
+  // La barre de titre est dessinée par la page, mais Windows doit y reconnaître la sienne.
+  const hand = await openHand()
+  assert.equal(await inWindow("is_decorated"), false, "la barre de titre de Windows est revenue")
+  const [grow, shrink] = ["Agrandir", "Restaurer"].map((l) => page.getByLabel(`${l} la fenêtre`))
+  const zones = { Réduire: 8, Agrandir: 9, Fermer: 20 } // HTMINBUTTON, HTMAXBUTTON, HTCLOSE
+  for (const [label, zone] of Object.entries(zones)) {
+    const spot = await center(page.getByLabel(`${label} la fenêtre`))
+    assert.equal(await hand(`zone ${spot}`), zone, `Windows ne voit pas « ${label} »`)
+  }
+  await hand(`survole ${await center(grow)}`)
+  await page.locator("[data-hovered]").and(grow).waitFor()
+  await sleep(1500) // Le temps que Windows 11 propose ses dispositions.
+  await hand("photo windows-e2e/barre-de-titre.png")
+  await hand(`clic ${await center(grow)}`)
+  await shrink.waitFor()
+  assert.equal(await inWindow("is_maximized"), true)
+  await hand("photo windows-e2e/barre-de-titre-agrandie.png")
+  // Un dialogue bloque la page, jamais la fenêtre.
+  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await page.locator("dl").waitFor()
+  await hand(`clic ${await center(shrink)}`)
+  await grow.waitFor()
+  assert.ok(await page.locator("dl").isVisible(), "le bouton a fermé le dialogue")
+  await page.keyboard.press("Escape")
+  await page.locator("dl").waitFor({ state: "hidden" })
+  await page.locator(".xterm-screen").click()
+
+  const before = await inWindow("outer_position")
+  const grip = await center(page.getByRole("banner").getByText("JackIn"))
+  const [x, y] = grip.split(" ").map(Number)
+  await hand(`glisse ${grip} ${x + 40} ${y + 24}`)
+  const after = await inWindow("outer_position")
+  const missed = Math.hypot(after.x - before.x - 40, after.y - before.y - 24)
+  assert.ok(missed < 6, `la fenêtre n'a pas suivi la souris, à ${missed} pixels près`)
+  for (const shown of [shrink, grow]) {
+    await sleep(1000) // Sinon, Windows y verrait la suite du geste précédent.
+    const title = await center(page.getByRole("banner").getByText("JackIn"))
+    await hand(`clic ${title}`)
+    await hand(`clic ${title}`)
+    await shown.waitFor()
+  }
+  // Le vrai clavier est resté au terminal.
+  const prompts = (shown) => shown.split(/^\S+ .*>/m).length
+  const known = prompts(await screen())
+  await hand("ctrl+c")
+  await waitForScreen("invite après Ctrl+C", (shown) => prompts(shown) > known)
+
   // 500 Mo : l'interface doit rester utilisable et Ctrl+C répondre. Le port de pilotage se bloque
   // pendant un tel flot, pas l'application : de vraies entrées, et des mesures prises dans la page.
-  const hand = await openHand()
   const add = await center(page.getByRole("button", { name: "Nouvelle session" }))
   const tab = await center(page.locator("button[aria-current]"))
   await page.evaluate(() => {

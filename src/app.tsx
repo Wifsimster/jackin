@@ -29,6 +29,7 @@ import { SessionForm } from "@/components/session-form"
 import { Sidebar } from "@/components/sidebar"
 import { StatusDot, type Tab } from "@/components/status"
 import { TerminalView } from "@/components/terminal-view"
+import { TitleBar } from "@/components/title-bar"
 import { Button } from "@/components/ui/button"
 import {
   answerPrompt,
@@ -428,6 +429,7 @@ export function App() {
 
   return (
     <div className="flex h-full select-none flex-col">
+      <TitleBar session={active?.session} />
       <div className="flex min-h-0 flex-1">
         {sidebar && (
           <Sidebar

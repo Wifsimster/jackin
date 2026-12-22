@@ -8,7 +8,8 @@
   /* La prise n'est pas au milieu : c'est l'ensemble logo et nom qui est centré. */
   --socket: calc(50% - 82px);
   position: fixed;
-  inset: 0;
+  /* Sous la barre de titre, qui doit toujours répondre. */
+  inset: 36px 0 0;
   z-index: 100;
   overflow: hidden;
   /* L'interface dessous répond déjà. */

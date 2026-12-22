@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
+import { getCurrentWindow } from "@tauri-apps/api/window"
 import { InputQueue } from "@/lib/input-queue"
 
 export type Auth =
@@ -132,6 +133,8 @@ export type Measures = {
   processes: number
 }
 
+export type WindowButton = "minimize" | "maximize" | "close"
+
 const ACK_STEP = 128 * 1024
 
 export class Session {
@@ -259,3 +262,16 @@ export const checkUpdate = () => invoke<string | null>("check_update")
 export const installUpdate = () => invoke("install_update")
 export const onUpdateReady = (handler: (version: string) => void) =>
   listen<string>("update-ready", (event) => handler(event.payload))
+
+export const isMaximized = () => getCurrentWindow().isMaximized()
+export const pressWindowButton = (button: WindowButton) =>
+  invoke("press_window_button", { button })
+/** Taille des trois boutons, collés au coin de la fenêtre, en pixels de l'écran. */
+export const placeWindowButtons = (width: number, height: number) =>
+  invoke("place_window_buttons", { width, height })
+export const onWindowButtonHover = (
+  handler: (button: WindowButton | null) => void,
+) =>
+  listen<WindowButton | null>("window-button-hover", (event) =>
+    handler(event.payload),
+  )
