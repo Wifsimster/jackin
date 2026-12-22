@@ -38,11 +38,37 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(120);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_MAX: usize = 3;
 const MAX_BATCH: usize = 128 * 1024;
-/// Entre deux envois à l'interface. OpenSSH pour Windows envoie un gros fichier ligne par ligne :
-/// sans ce délai, des milliers de petits messages attendent et Ctrl+C n'agit qu'après eux.
-const OUTPUT_INTERVAL: Duration = Duration::from_millis(10);
 /// Volume envoyé à l'interface sans accusé de traitement avant de suspendre la lecture.
 const HIGH_WATER: usize = 1024 * 1024;
+
+/// Délai entre deux envois à l'interface. Sous Windows, chacun occupe le fil principal de la fenêtre,
+/// par où passe aussi Ctrl+C : cent par seconde l'ont retenu jusqu'à 14 s.
+#[derive(Default)]
+struct Pace {
+    /// Temps passé à recevoir, dont on retire les pauses.
+    flowing: Duration,
+}
+
+impl Pace {
+    /// Pour qu'un écran redessiné arrive en une ou deux fois.
+    const SHORT: Duration = Duration::from_millis(10);
+    /// Pour un gros fichier, reconnu à sa durée.
+    const LONG: Duration = Duration::from_millis(50);
+    const LONG_AFTER: Duration = Duration::from_millis(200);
+
+    /// `pause` : attente du premier morceau, `busy` : réception des suivants. Un à-coup n'arrête pas
+    /// un gros fichier ; un défilement, fait surtout de pauses, n'en devient jamais un.
+    fn after(&mut self, pause: Duration, busy: Duration) -> Duration {
+        self.flowing = (self.flowing + busy)
+            .min(2 * Self::LONG_AFTER)
+            .saturating_sub(pause);
+        if self.flowing > Self::LONG_AFTER {
+            Self::LONG
+        } else {
+            Self::SHORT
+        }
+    }
+}
 
 /// Un serveur à traverser ou à atteindre.
 #[derive(Debug, Clone)]
@@ -293,9 +319,13 @@ impl Credits {
         self.freed.notify_one();
     }
 
-    async fn wait_for_room(&self) {
+    /// `typed` laisse passer un envoi de plus.
+    async fn wait_for_room(&self, typed: &Notify) {
         while self.pending.load(Ordering::Acquire) >= HIGH_WATER {
-            self.freed.notified().await;
+            tokio::select! {
+                () = self.freed.notified() => {}
+                () = typed.notified() => return,
+            }
         }
     }
 }
@@ -315,7 +345,9 @@ impl Shell {
         mut output: impl FnMut(Vec<u8>) + Send,
     ) -> Option<u32> {
         let Self { mut read, write } = self;
-        // Écriture à part : Ctrl+C doit partir même quand la lecture est suspendue.
+        // Écriture à part : Ctrl+C doit partir même quand la lecture est suspendue. Mais russh n'écrit
+        // plus dès que 100 paquets attendent d'être lus : chaque frappe en fait donc lire.
+        let typed = Notify::new();
         let writer = async {
             while let Some(message) = input.recv().await {
                 let sent = match message {
@@ -325,6 +357,7 @@ impl Shell {
                 if sent.is_err() {
                     break;
                 }
+                typed.notify_one();
             }
             // Attend la fin côté lecture.
             std::future::pending::<()>().await
@@ -333,9 +366,12 @@ impl Shell {
             let mut status = None;
             let mut batch = Vec::new();
             let mut next_output = Instant::now();
+            let mut pace = Pace::default();
             loop {
-                credits.wait_for_room().await;
+                credits.wait_for_room(&typed).await;
+                let asked = Instant::now();
                 let mut next = read.wait().await;
+                let pause = asked.elapsed();
                 let mut ended = false;
                 // Regroupe un flot de petits morceaux, sans jamais retarder un écho isolé.
                 loop {
@@ -361,7 +397,7 @@ impl Shell {
                 if !batch.is_empty() {
                     credits.pending.fetch_add(batch.len(), Ordering::AcqRel);
                     output(std::mem::take(&mut batch));
-                    next_output = Instant::now() + OUTPUT_INTERVAL;
+                    next_output = Instant::now() + pace.after(pause, asked.elapsed() - pause);
                 }
                 if ended {
                     return status;
@@ -372,5 +408,43 @@ impl Shell {
             status = reader => status,
             () = writer => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Les délais choisis pour une suite de (pause, réception), en millisecondes.
+    fn delays(flow: impl IntoIterator<Item = (u64, u64)>) -> Vec<u64> {
+        let mut pace = Pace::default();
+        flow.into_iter()
+            .map(|(pause, busy)| {
+                let [pause, busy] = [pause, busy].map(Duration::from_millis);
+                pace.after(pause, busy).as_millis() as u64
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_big_file_is_sent_less_often_despite_hiccups() {
+        let start = delays([(1, 9); 40]);
+        assert_eq!((start[0], start[39]), (10, 50));
+        let hiccups = (0..100).map(|i| if i % 10 == 9 { (120, 50) } else { (1, 49) });
+        let delays = delays([(1, 9); 40].into_iter().chain(hiccups));
+        assert!(delays[40..].iter().all(|delay| *delay == 50), "{delays:?}");
+    }
+
+    #[test]
+    fn a_redrawn_screen_is_never_slowed() {
+        // Touche maintenue dans vim : trente écrans par seconde, chacun en deux envois.
+        let scroll = delays([(20, 3), (0, 10)].repeat(300));
+        assert!(scroll.iter().all(|delay| *delay == 10));
+        // Un écran entier, puis plus rien.
+        assert!(
+            delays([(500, 0), (0, 10), (0, 10)])
+                .iter()
+                .all(|d| *d == 10)
+        );
     }
 }
