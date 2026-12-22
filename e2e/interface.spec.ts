@@ -562,6 +562,8 @@ test("la barre latérale s'élargit et retient sa largeur", async ({ page }) => 
       return Number(last?.args.cols)
     })
   expect(await width()).toBe(256)
+  // La poignée ne recouvre pas la barre de défilement, collée au bord.
+  expect((await handle.boundingBox())?.x).toBe(255)
 
   await page.mouse.move(256, 400)
   await page.mouse.down()

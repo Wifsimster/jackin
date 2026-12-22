@@ -358,7 +358,8 @@ function ResizeHandle(props: {
       aria-valuemax={WIDTH.max}
       aria-valuemin={WIDTH.min}
       aria-valuenow={props.width}
-      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:transition-colors hover:after:bg-primary/50 focus-visible:after:bg-ring active:after:bg-primary"
+      // Hors de la barre : son bord intérieur revient à la barre de défilement.
+      className="absolute inset-y-0 -right-2 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:-left-px after:w-0.5 after:transition-colors hover:after:bg-primary/50 focus-visible:after:bg-ring active:after:bg-primary"
       onDoubleClick={() => resize(WIDTH.initial)}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft") resize(props.width - WIDTH.step)
