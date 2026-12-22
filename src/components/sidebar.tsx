@@ -95,7 +95,8 @@ export function Sidebar(props: Props) {
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      {/* La place réservée à la barre de défilement tient lieu de marge droite. */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
         {props.tabs.length > 0 && (
           <section aria-label="Sessions ouvertes" className="mb-3">
             <Title count={props.tabs.length}>Ouvertes</Title>
