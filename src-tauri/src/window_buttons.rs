@@ -27,12 +27,13 @@ pub fn press_window_button(window: WebviewWindow, button: Button) -> tauri::Resu
 
 /// Taille des trois boutons, en pixels de l'écran. Ils occupent le coin en haut à droite.
 #[tauri::command]
-pub fn place_window_buttons(window: WebviewWindow, width: i32, height: i32) -> Result<(), String> {
+pub fn place_window_buttons(window: WebviewWindow, width: i32, height: i32) {
     #[cfg(windows)]
-    native::place(&window, width, height).map_err(|e| e.to_string())?;
+    if let Err(error) = native::place(&window, width, height) {
+        tracing::warn!(%error, "boutons de la fenêtre laissés à la page");
+    }
     #[cfg(not(windows))]
     let _ = (window, width, height);
-    Ok(())
 }
 
 /// Tout s'y passe sur le fil principal, celui de la fenêtre.
@@ -51,10 +52,11 @@ mod native {
                 },
                 WindowsAndMessaging::{
                     CreateWindowExW, DefWindowProcW, GetClientRect, GetWindowRect, HTCLOSE,
-                    HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, LoadCursorW, RegisterClassW,
-                    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-                    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WNDCLASSW,
-                    WS_CHILD, WS_CLIPSIBLINGS, WS_VISIBLE,
+                    HTMAXBUTTON, HTMINBUTTON, HWND_TOP, IDC_ARROW, LoadCursorW, RegisterClassW,
+                    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+                    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+                    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS,
+                    WS_VISIBLE,
                 },
             },
         },
@@ -117,7 +119,7 @@ mod native {
                 // Sans pinceau, rien n'est peint : les boutons de la page restent visibles.
                 ..Default::default()
             });
-            CreateWindowExW(
+            let handle = CreateWindowExW(
                 Default::default(),
                 class,
                 None,
@@ -130,7 +132,11 @@ mod native {
                 None,
                 Some(instance),
                 None,
-            )
+            )?;
+            // Windows l'a rangée sous les autres, donc sous la page.
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+            SetWindowPos(handle, Some(HWND_TOP), 0, 0, 0, 0, flags)?;
+            Ok(handle)
         }
     }
 

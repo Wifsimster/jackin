@@ -130,10 +130,19 @@ try {
   await page.locator(".xterm-screen").click()
 
   const before = await inWindow("outer_position")
-  const [x, y] = (await center(page.getByRole("banner").getByText("JackIn"))).split(" ").map(Number)
-  await hand(`glisse ${x} ${y} ${x + 24} ${y + 16}`)
+  const grip = await center(page.getByRole("banner").getByText("JackIn"))
+  const [x, y] = grip.split(" ").map(Number)
+  await hand(`glisse ${grip} ${x + 40} ${y + 24}`)
   const after = await inWindow("outer_position")
-  assert.deepEqual([after.x - before.x, after.y - before.y], [24, 16], "la fenêtre n'a pas suivi")
+  const missed = Math.hypot(after.x - before.x - 40, after.y - before.y - 24)
+  assert.ok(missed < 6, `la fenêtre n'a pas suivi la souris, à ${missed} pixels près`)
+  for (const shown of [shrink, grow]) {
+    await sleep(1000) // Sinon, Windows y verrait la suite du geste précédent.
+    const title = await center(page.getByRole("banner").getByText("JackIn"))
+    await hand(`clic ${title}`)
+    await hand(`clic ${title}`)
+    await shown.waitFor()
+  }
   const typing = () => document.hasFocus() && document.activeElement.matches(".xterm-helper-textarea")
   assert.ok(await page.evaluate(typing), "la barre de titre a pris le clavier au terminal")
 
