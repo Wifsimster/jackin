@@ -33,6 +33,10 @@ try {
   await page.keyboard.type("cmd /c set /a 1300+37")
   await page.keyboard.press("Enter")
   await waitForText("1337")
+  // Windows n'a pas de /proc : la barre doit mesurer ou disparaître, jamais rester en attente.
+  await page.getByText("Mesures en attente…").waitFor({ state: "hidden" })
+  const bar = page.getByRole("region", { name: "Moniteur" })
+  console.log("Moniteur :", (await bar.isVisible()) ? await bar.innerText() : "absent")
   await shot("2-terminal")
 
   await page.getByRole("button", { name: "À propos et mesures" }).click()

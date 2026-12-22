@@ -18,7 +18,7 @@ use jackin_core::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::mpsc,
+    sync::{mpsc, watch},
 };
 use zeroize::Zeroizing;
 
@@ -46,6 +46,10 @@ fn keygen(path: &Path, kind: &str, passphrase: &str) {
 
 impl Sshd {
     async fn start() -> Self {
+        Self::start_with("").await
+    }
+
+    async fn start_with(extra: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name);
         keygen(&path("host"), "ed25519", "");
@@ -77,7 +81,7 @@ impl Sshd {
             format!(
                 "Port {port}\nListenAddress 127.0.0.1\nHostKey {root}/host\nPidFile none\n\
                  AuthorizedKeysFile {root}/authorized_keys\nStrictModes no\n\
-                 PasswordAuthentication no\nAllowTcpForwarding yes\n"
+                 PasswordAuthentication no\nAllowTcpForwarding yes\n{extra}"
             ),
         )
         .unwrap();
@@ -321,6 +325,79 @@ async fn tunnel_reaches_the_server_and_closes() {
     drop(tunnel);
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(TcpStream::connect(("127.0.0.1", local)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_monitor_reads_the_server_and_pauses() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let (visible, watched) = watch::channel(false);
+    let (sender, mut readings) = mpsc::unbounded_channel();
+    let monitor = tokio::spawn(async move {
+        session
+            .monitor(watched, move |reading| sender.send(reading).unwrap())
+            .await
+    });
+    let pause = Duration::from_millis(1500);
+    tokio::time::sleep(pause).await;
+    assert!(readings.try_recv().is_err(), "mesure sans être affiché");
+
+    visible.send_replace(true);
+    let mut next = async || {
+        tokio::time::timeout(Duration::from_secs(20), readings.recv())
+            .await
+            .expect("aucune mesure")
+            .unwrap()
+    };
+    let first = next().await;
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    assert_eq!(first.host, host.trim());
+    assert!(first.cores > Some(0) && first.uptime > 0.0 && first.load.is_some());
+    let second = next().await;
+    assert!(second.uptime > first.uptime);
+    let cpu = second.cpu.unwrap();
+    assert!((0.0..=1.0).contains(&cpu));
+    let memory = second.memory;
+    assert!(0 < memory.used && memory.used < memory.total);
+
+    // La première demande des disques peut durer : ils arrivent au plus tard un peu après.
+    let mut last = next().await;
+    while last.disks.is_empty() {
+        last = next().await;
+    }
+    let df = Command::new("df").args(["-Pk", "/"]).output().unwrap();
+    let df = String::from_utf8(df.stdout).unwrap();
+    let total: u64 = df
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(last.disks[0].mount, "/");
+    assert_eq!(last.disks[0].total, total * 1024);
+
+    visible.send_replace(false);
+    tokio::time::sleep(pause).await;
+    while readings.try_recv().is_ok() {}
+    tokio::time::sleep(pause * 2).await;
+    assert!(readings.try_recv().is_err(), "mesure en pause");
+    drop(visible);
+    monitor.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restricted_account_has_no_monitor() {
+    // `cat` renvoie ce qu'il reçoit, comme un menu qui répéterait la saisie.
+    let server = Sshd::start_with("ForceCommand cat\n").await;
+    let session = server.login("id", None).await.unwrap();
+    let (_visible, watched) = watch::channel(true);
+    session
+        .monitor(watched, |_| panic!("aucune mesure attendue"))
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

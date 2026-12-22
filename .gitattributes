@@ -1,0 +1,2 @@
+# Compilés dans JackIn ou lancés sous Linux : un retour chariot les casserait.
+*.sh text eol=lf

@@ -42,6 +42,25 @@ export type SecretPrompt = {
 
 export type Prompt = HostKeyPrompt | QuestionsPrompt | SecretPrompt
 
+/** Mesures du serveur : octets, octets par seconde, et parts de 0 à 1. */
+export type Reading = {
+  host: string
+  os: string | null
+  cores: number | null
+  cpu: number | null
+  load: [number, number, number] | null
+  memory: { total: number; used: number; swapTotal: number; swapUsed: number }
+  network: { interface: string; down: number; up: number } | null
+  /** En secondes. */
+  uptime: number
+  disks: { mount: string; total: number; used: number; percent: number }[]
+}
+
+export type MonitorEvent =
+  | ({ type: "reading" } & Reading)
+  /** Le serveur ne se prête pas aux mesures. */
+  | { type: "monitorUnavailable" }
+
 export type SessionEvent =
   | Prompt
   | { type: "notice"; message: string }
@@ -68,6 +87,7 @@ const ACK_STEP = 128 * 1024
 export class Session {
   readonly id = crypto.randomUUID()
   private unacknowledged = 0
+  private started: Promise<unknown> | undefined
   private readonly input = new InputQueue((data) =>
     invoke("send_input", { id: this.id, data }),
   )
@@ -76,19 +96,20 @@ export class Session {
     session: SavedSession,
     size: { cols: number; rows: number },
     onOutput: (data: Uint8Array) => void,
-    onEvent: (event: SessionEvent) => void,
+    onEvent: (event: SessionEvent | MonitorEvent) => void,
   ) {
     const output = new Channel<ArrayBuffer>((data) =>
       onOutput(new Uint8Array(data)),
     )
-    const events = new Channel<SessionEvent>(onEvent)
-    return invoke("start_session", {
+    const events = new Channel<SessionEvent | MonitorEvent>(onEvent)
+    this.started = invoke("start_session", {
       id: this.id,
       session,
       ...size,
       output,
       events,
     })
+    return this.started
   }
 
   send(data: string) {
@@ -105,6 +126,15 @@ export class Session {
 
   resize(cols: number, rows: number) {
     void invoke("resize", { id: this.id, cols, rows })
+  }
+
+  /** Le serveur n'est mesuré que si le moniteur est à l'écran. */
+  setMonitor(visible: boolean) {
+    // En échec, `start` a déjà prévenu.
+    this.started?.then(
+      () => invoke("set_monitor", { id: this.id, visible }),
+      () => {},
+    )
   }
 
   openLink(url: string) {

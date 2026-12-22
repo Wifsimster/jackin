@@ -316,6 +316,99 @@ test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => 
   expect(await page.evaluate(() => window.saved.length)).toBe(3)
 })
 
+test("le moniteur suit la session affichée et se règle", async ({ page }) => {
+  await connect(page)
+  const bar = page.getByRole("region", { name: "Moniteur" })
+  await expect(bar.getByText("Mesures en attente…")).toBeVisible()
+  const watched = () =>
+    page.evaluate(() =>
+      window.calls
+        .filter((c) => c.command === "set_monitor")
+        .map((c) => c.args.visible),
+    )
+  await expect.poll(watched).toEqual([true])
+
+  await page.evaluate(() => {
+    const go = 1024 ** 3
+    for (let i = 0; i < 70; i++)
+      window.emit({
+        type: "reading",
+        host: "demo-web",
+        os: "Debian GNU/Linux 13 (trixie)",
+        cores: 8,
+        cpu: i === 0 ? null : 0.3 + 0.25 * Math.sin(i / 4),
+        load: [0.42, 0.3, 0.25],
+        memory: {
+          total: 15.6 * go,
+          used: 13 * go,
+          swapTotal: 2 * go,
+          swapUsed: 0,
+        },
+        network: { interface: "eth0", down: 1_234_567, up: 20_400 },
+        uptime: 86_400 * 12 + 3_600 * 4,
+        disks: [
+          { mount: "/", total: 100 * go, used: 45 * go, percent: 45 },
+          { mount: "/data", total: 900 * go, used: 828 * go, percent: 92 },
+        ],
+      })
+  })
+  await expect(bar.getByRole("group", { name: "Mémoire" })).toHaveText(
+    /13 Go \/ 15,6 Go/,
+  )
+  await expect(bar.getByText("1,23 Mo/s")).toBeVisible()
+  await expect(bar.getByText("12 j 4 h")).toBeVisible()
+  const disk = (name: string) => bar.getByRole("group", { name, exact: true })
+  await expect(disk("Disque /data").getByLabel("Critique")).toBeVisible()
+
+  await bar.getByRole("group", { name: "Processeur" }).hover()
+  await expect(page.getByText("Charge 1, 5, 15 min")).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/moniteur.png" })
+
+  // Fenêtre étroite : les dernières mesures disparaissent en entier.
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.mouse.move(500, 200)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/moniteur-etroit.png" })
+  await expect(disk("Disque /")).toBeInViewport({ ratio: 1 })
+  await expect(disk("Utilisateur")).not.toBeInViewport()
+
+  // Cliquer sur une mesure laisse le clavier au terminal.
+  await disk("Disque /").click()
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+
+  await bar.getByRole("button", { name: "Régler le moniteur" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Utilisateur" }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/moniteur-reglages.png" })
+  await expect(bar.getByRole("group", { name: "Utilisateur" })).toBeHidden()
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+
+  // Rien n'est mesuré quand la session n'est plus à l'écran.
+  await page.getByRole("button", { name: "Nouvelle session" }).click()
+  await expect.poll(watched).toEqual([true, false])
+  await page.getByRole("button", { name: /^Connectée/ }).click()
+  await expect.poll(watched).toEqual([true, false, true])
+  await page
+    .getByRole("contentinfo")
+    .getByRole("button", { name: "Moniteur" })
+    .click()
+  await expect(bar).toBeHidden()
+  await expect.poll(watched).toEqual([true, false, true, false])
+})
+
+test("un serveur sans mesures n'a pas de moniteur", async ({ page }) => {
+  await connect(page)
+  const bar = page.getByRole("region", { name: "Moniteur" })
+  await expect(bar).toBeVisible()
+  await page.evaluate(() => window.emit({ type: "monitorUnavailable" }))
+  await expect(bar).toBeHidden()
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+})
+
 test("copier et coller à la souris et au clavier", async ({ page }) => {
   await connect(page)
   await page.evaluate(() => window.output("erreur fatale ici\r\n$ "))

@@ -4,8 +4,11 @@ import { WebLinksAddon } from "@xterm/addon-web-links"
 import { WebglAddon } from "@xterm/addon-webgl"
 import { type ITheme, Terminal } from "@xterm/xterm"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { MonitorBar, type MonitorSettings } from "@/components/monitor-bar"
 import { PasteDialog } from "@/components/prompts"
 import {
+  type MonitorEvent,
+  type Reading,
   readClipboard,
   type SavedSession,
   Session,
@@ -13,6 +16,7 @@ import {
   writeClipboard,
 } from "@/lib/backend"
 import { hasFastWebgl } from "@/lib/gpu"
+import { remember } from "@/lib/monitor"
 import { cleanPaste, isMultiline } from "@/lib/paste"
 import { countDisplayed } from "@/lib/throughput"
 
@@ -46,18 +50,38 @@ type Props = {
   saved: SavedSession
   /** Une session en arrière-plan reste connectée, sans être dessinée. */
   active: boolean
+  monitor: MonitorSettings
+  onMonitor: (settings: MonitorSettings) => void
   onEvent: (event: SessionEvent) => void
   onNotice: (message: string) => void
 }
 
-export function TerminalView({ saved, active, onEvent, onNotice }: Props) {
+export function TerminalView({
+  saved,
+  active,
+  monitor,
+  onMonitor,
+  onEvent,
+  onNotice,
+}: Props) {
   const container = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>(null)
   const fitted = useRef<FitAddon>(null)
+  const connection = useRef<Session>(null)
+  /** `null` : pas de mesures sur ce serveur, ou session finie. */
+  const [readings, setReadings] = useState<Reading[] | null>([])
   const [ready, setReady] = useState(false)
   const [link, setLink] = useState<string | null>(null)
   const [pending, setPending] = useState<string | null>(null)
-  const emit = useEffectEvent(onEvent)
+  const emit = useEffectEvent((event: SessionEvent | MonitorEvent) => {
+    if (event.type === "reading") {
+      setReadings((past) => remember(past ?? [], event))
+      return
+    }
+    if (event.type === "monitorUnavailable") return setReadings(null)
+    if (event.type === "closed") setReadings(null)
+    onEvent(event)
+  })
   const notify = useEffectEvent(onNotice)
   const begin = useEffectEvent(
     (session: Session, term: Terminal, onOutput: (data: Uint8Array) => void) =>
@@ -159,6 +183,7 @@ export function TerminalView({ saved, active, onEvent, onNotice }: Props) {
       })
       observer.observe(element)
       terminal.current = term
+      connection.current = session
       fitted.current = fit
       setReady(true)
       dispose = () => {
@@ -197,18 +222,39 @@ export function TerminalView({ saved, active, onEvent, onNotice }: Props) {
     return () => webgl.dispose()
   }, [active, ready])
 
+  const measured = active && ready && monitor.enabled
+  useEffect(() => {
+    // Fenêtre réduite : inutile de mesurer.
+    const update = () =>
+      connection.current?.setMonitor(measured && !document.hidden)
+    update()
+    document.addEventListener("visibilitychange", update)
+    return () => document.removeEventListener("visibilitychange", update)
+  }, [measured])
+
   return (
-    <div className={active ? "relative min-h-0 flex-1" : "hidden"}>
-      <div
-        className="absolute inset-0 pt-2 pl-3"
-        data-testid={active ? "terminal" : undefined}
-      >
-        <div className="size-full" ref={container} />
+    <div className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+      <div className="relative min-h-0 flex-1">
+        <div
+          className="absolute inset-0 pt-2 pl-3"
+          data-testid={active ? "terminal" : undefined}
+        >
+          <div className="size-full" ref={container} />
+        </div>
+        {link && (
+          <p className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-full truncate rounded-tr-md border-t border-r bg-popover px-2 py-1 text-xs">
+            <span className="text-primary">Ctrl+clic</span> {link}
+          </p>
+        )}
       </div>
-      {link && (
-        <p className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-full truncate rounded-tr-md border-t border-r bg-popover px-2 py-1 text-xs">
-          <span className="text-primary">Ctrl+clic</span> {link}
-        </p>
+      {monitor.enabled && readings && (
+        <MonitorBar
+          onSettings={onMonitor}
+          onSettingsClosed={() => terminal.current?.focus()}
+          readings={readings}
+          settings={monitor}
+          user={saved.user}
+        />
       )}
       <PasteDialog
         onClose={(accepted) => {

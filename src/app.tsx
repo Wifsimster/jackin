@@ -1,6 +1,13 @@
-import { DownloadIcon, InfoIcon, PanelLeftIcon, UnplugIcon } from "lucide-react"
+import {
+  ActivityIcon,
+  DownloadIcon,
+  InfoIcon,
+  PanelLeftIcon,
+  UnplugIcon,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
+import type { MonitorSettings } from "@/components/monitor-bar"
 import {
   ConfirmDialog,
   HostKeyDialog,
@@ -47,6 +54,10 @@ export function App() {
   const [update, setUpdate] = useState<string | null>(null)
   const [sidebar, setSidebar] = useStored("jackin.sidebar", true)
   const [expanded, setExpanded] = useStored<string[]>("jackin.folders", [])
+  const [monitor, setMonitor] = useStored<MonitorSettings>("jackin.monitor", {
+    enabled: true,
+    hidden: [],
+  })
   const nextId = useRef(1)
 
   const fail = (reason: unknown) => setNotice(String(reason))
@@ -266,6 +277,8 @@ export function App() {
               <TerminalView
                 active={tab === active}
                 key={`${tab.id}-${tab.attempt}`}
+                monitor={monitor}
+                onMonitor={setMonitor}
                 onEvent={(event) => onEvent(tab.id, event)}
                 onNotice={setNotice}
                 saved={tab.session}
@@ -284,6 +297,16 @@ export function App() {
           variant="ghost"
         >
           <PanelLeftIcon />
+        </Button>
+        <Button
+          aria-label="Moniteur"
+          aria-pressed={monitor.enabled}
+          onClick={() => setMonitor({ ...monitor, enabled: !monitor.enabled })}
+          size="icon-xs"
+          title="Moniteur"
+          variant="ghost"
+        >
+          <ActivityIcon className={monitor.enabled ? "text-primary" : ""} />
         </Button>
         {active && (
           <>

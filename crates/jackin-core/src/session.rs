@@ -101,7 +101,7 @@ impl client::Handler for Client {
 }
 
 pub struct Session {
-    handle: Arc<Handle<Client>>,
+    pub(crate) handle: Arc<Handle<Client>>,
     /// Les bastions portent la connexion : les abandonner la couperait.
     _jumps: Vec<Handle<Client>>,
 }

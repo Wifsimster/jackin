@@ -58,10 +58,12 @@ Tout est modifiable dans les réglages.
 Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit montant et descendant, uptime, utilisateur, disques.
 
 - Aucun agent à installer : un second canal sur la même connexion SSH, sans nouvelle authentification.
-- Un seul processus `sh` distant qui lit `/proc` toutes les 2 s ; disques toutes les 30 s.
-- `df` limité aux disques locaux et borné dans le temps, pour ne pas bloquer sur un montage réseau mort.
-- Un seul collecteur par connexion, même avec plusieurs panneaux ; suspendu quand la session n'est pas visible.
-- Seuils orange et rouge, intervalle, éléments affichés et ordre : réglables.
+- Un seul processus `sh` distant, qui lit `/proc` à chaque demande de JackIn : toutes les 2 s, disques toutes les 30 s. Sans demande, il ne fait rien.
+- `df` limité aux disques locaux et lancé à part : un montage réseau mort ne bloque pas les mesures.
+- Un seul collecteur par connexion ; suspendu quand la session n'est pas visible.
+- Une ligne d'essai part avant le script : un compte limité à un menu ou un équipement réseau ne le reçoit jamais.
+- Réseau : l'interface de la route par défaut, pour ne pas compter deux fois les conteneurs et les VPN.
+- Seuils à 80 % (orange) et 90 % (rouge). Éléments affichés : réglables dans la barre. Seuils, intervalle et ordre : étape 6.
 - Linux en V1. Ailleurs, ou si le serveur refuse le canal, la barre se masque sans gêner le terminal.
 
 ## Architecture
@@ -115,7 +117,7 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 Compatibilités déclarées (peer dependencies, MSRV) contrôlées ; compilation réelle à valider à l'étape 1.
 
 ## Étapes
-Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0).
+Fait : étape 1, puis la barre latérale, les sessions enregistrées, l'import MobaXterm, les bastions et le coffre Windows (0.2.0) ; moniteur serveur, étape 5 (0.3.0).
 
 1. **Preuve technique** : CI Windows, une connexion, un terminal. Mesures RAM, démarrage, débit.
 2. **Terminal quotidien** : onglets, écrans divisés, souris, presse-papiers, liens, recherche, reconnexion.

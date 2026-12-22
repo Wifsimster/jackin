@@ -7,8 +7,8 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions, Secret,
-    Session, SessionOptions, Tunnel, classify_link,
+    Auth, BoxFuture, Credits, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions,
+    Reading, Secret, Session, SessionOptions, Tunnel, classify_link,
 };
 use jackin_store::SavedSession;
 use serde::Serialize;
@@ -18,7 +18,7 @@ use tauri::{
     ipc::{Channel, InvokeResponseBody},
 };
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
 use crate::vault;
@@ -32,6 +32,8 @@ pub struct Sessions {
 struct Live {
     input: mpsc::UnboundedSender<Input>,
     credits: Arc<Credits>,
+    /// Vrai quand le moniteur de cette session est à l'écran.
+    monitor: watch::Sender<bool>,
     task: JoinHandle<()>,
     session: Option<Arc<Session>>,
     tunnels: HashMap<(String, u16), Tunnel>,
@@ -84,6 +86,9 @@ pub enum Event {
         message: String,
     },
     Connected,
+    Reading(Box<Reading>),
+    /// Le serveur ne se prête pas aux mesures.
+    MonitorUnavailable,
     Failed {
         message: String,
     },
@@ -195,6 +200,7 @@ pub fn start_session(
     };
     let (input, commands) = mpsc::unbounded_channel();
     let credits = Arc::new(Credits::default());
+    let (monitor, visible) = watch::channel(false);
     let prompter = Arc::new(WindowPrompter {
         events: events.clone(),
         prompts: sessions.prompts.clone(),
@@ -213,6 +219,7 @@ pub fn start_session(
                 prompter,
                 commands,
                 credits,
+                visible,
                 output,
                 &events,
             )
@@ -231,6 +238,7 @@ pub fn start_session(
         Live {
             input,
             credits,
+            monitor,
             task,
             session: None,
             tunnels: HashMap::new(),
@@ -261,6 +269,7 @@ async fn run(
     prompter: Arc<WindowPrompter>,
     commands: mpsc::UnboundedReceiver<Input>,
     credits: Arc<Credits>,
+    visible: watch::Receiver<bool>,
     output: Channel<InvokeResponseBody>,
     events: &Channel<Event>,
 ) -> Result<Option<u32>, jackin_core::Error> {
@@ -270,11 +279,23 @@ async fn run(
         live.session = Some(session.clone());
     }
     let _ = events.send(Event::Connected);
-    let status = shell
-        .run(commands, credits, move |data| {
-            let _ = output.send(InvokeResponseBody::Raw(data));
-        })
-        .await;
+    let monitor = async {
+        // Une panne du moniteur ne concerne pas le terminal.
+        let _ = session
+            .monitor(visible, |reading| {
+                let _ = events.send(Event::Reading(Box::new(reading)));
+            })
+            .await;
+        let _ = events.send(Event::MonitorUnavailable);
+        std::future::pending::<()>().await;
+    };
+    let shell = shell.run(commands, credits, move |data| {
+        let _ = output.send(InvokeResponseBody::Raw(data));
+    });
+    let status = tokio::select! {
+        status = shell => status,
+        () = monitor => None,
+    };
     session.disconnect().await;
     Ok(status)
 }
@@ -303,6 +324,13 @@ pub fn send_input(sessions: State<'_, Sessions>, id: String, data: String) {
 pub fn resize(sessions: State<'_, Sessions>, id: String, cols: u32, rows: u32) {
     if let Some(live) = lock(&sessions.live).get(&id) {
         let _ = live.input.send(Input::Resize { cols, rows });
+    }
+}
+
+#[tauri::command]
+pub fn set_monitor(sessions: State<'_, Sessions>, id: String, visible: bool) {
+    if let Some(live) = lock(&sessions.live).get(&id) {
+        live.monitor.send_replace(visible);
     }
 }
 

@@ -9,7 +9,7 @@ Console SSH pour Windows : Rust (Tauri 2, russh), React, coss ui, xterm.js.
 
 | Dossier | Rôle |
 |---|---|
-| `crates/jackin-core` | SSH, authentification, tunnels, liens. Sans interface, testable partout |
+| `crates/jackin-core` | SSH, authentification, tunnels, liens, moniteur du serveur. Sans interface, testable partout |
 | `crates/jackin-store` | Sessions enregistrées, import MobaXterm |
 | `src-tauri` | Fenêtre, commandes, mises à jour |
 | `src` | Interface React |

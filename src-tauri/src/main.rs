@@ -40,6 +40,7 @@ fn main() {
             sessions::send_input,
             sessions::resize,
             sessions::acknowledge,
+            sessions::set_monitor,
             sessions::end_session,
             sessions::open_link,
             system::read_clipboard,
