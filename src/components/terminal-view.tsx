@@ -30,6 +30,8 @@ type Props = {
   /** Une nouvelle valeur ouvre une nouvelle session dans le même terminal. */
   attempt: number
   /** Une session en arrière-plan reste connectée, sans être dessinée. */
+  visible: boolean
+  /** Celle qui a le clavier, quand l'écran est divisé. */
   active: boolean
   /** Une nouvelle valeur rend le clavier au terminal affiché, même s'il l'était déjà. */
   focusKey: unknown
@@ -50,6 +52,7 @@ const loadFont = (family: string) =>
 export function TerminalView({
   saved,
   attempt,
+  visible,
   active,
   focusKey,
   settings,
@@ -61,6 +64,7 @@ export function TerminalView({
   onSearchEnd,
   onReadable,
 }: Props) {
+  const root = useRef<HTMLDivElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>(null)
   const fitted = useRef<FitAddon>(null)
@@ -109,7 +113,9 @@ export function TerminalView({
       ),
   )
   const focus = useEffectEvent(() => {
-    if (active) terminal.current?.focus()
+    // Un clic dans sa barre de recherche rend ce terminal actif, sans lui donner le clavier.
+    if (active && !root.current?.contains(document.activeElement))
+      terminal.current?.focus()
   })
 
   useEffect(() => {
@@ -278,16 +284,16 @@ export function TerminalView({
 
   useEffect(() => {
     const term = terminal.current
-    if (!active || !ready || !term) return
+    if (!visible || !ready || !term) return
     fitted.current?.fit()
-    // Chromium limite le nombre de contextes WebGL : seule la session affichée en occupe un.
+    // Chromium limite le nombre de contextes WebGL : seules les sessions affichées en occupent un.
     if (!hasFastWebgl()) return
     const webgl = new WebglAddon()
     // Contexte perdu (veille, pilote) : xterm revient de lui-même au rendu classique.
     webgl.onContextLoss(() => webgl.dispose())
     term.loadAddon(webgl)
     return () => webgl.dispose()
-  }, [active, ready])
+  }, [visible, ready])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `focusKey` ne sert qu'à redonner le clavier
   useEffect(() => {
@@ -311,7 +317,7 @@ export function TerminalView({
     }
   }, [ready, look])
 
-  const measured = active && ready && monitor.enabled
+  const measured = visible && ready && monitor.enabled
   useEffect(() => {
     // Fenêtre réduite : inutile de mesurer.
     const update = () => session?.setMonitor(measured && !document.hidden)
@@ -321,7 +327,7 @@ export function TerminalView({
   }, [session, measured])
 
   return (
-    <div className={active ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+    <div className="flex min-h-0 flex-1 flex-col" ref={root}>
       <div className="relative min-h-0 flex-1">
         <div
           className="absolute inset-0 pt-2 pl-3"
