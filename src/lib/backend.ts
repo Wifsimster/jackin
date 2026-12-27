@@ -207,6 +207,12 @@ export class Session {
   }
 }
 
+/** Se connecte puis raccroche, sans enregistrer la session. */
+export const testSession = (
+  session: SavedSession,
+  onEvent: (event: SessionEvent) => void,
+) => invoke("test_session", { session, events: new Channel(onEvent) })
+
 /** `null` refuse ou annule. */
 export const answerPrompt = (
   id: number,

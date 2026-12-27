@@ -465,7 +465,9 @@ export function App() {
             <SessionForm
               folders={sortFolders(folders)}
               key={view.key}
+              onNotice={setNotice}
               onSubmit={submit}
+              paletteOpen={palette}
               session={view.session}
             />
           )}

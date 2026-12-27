@@ -228,6 +228,7 @@ async function fakeBackend(page: Page) {
             if (k.path === args.path) k.locked = args.next !== ""
           return null
         case "key_to_agent":
+        case "test_session":
         case "install_key":
           window.emit = (event) => (args.events as FakeChannel).onmessage(event)
           return new Promise((resolve, reject) => {
@@ -471,11 +472,103 @@ test("une session en échec se corrige et se relance", async ({ page }) => {
   await page.screenshot({ path: "test-results/echec.png" })
   await page.getByRole("button", { name: "Modifier la session" }).click()
   await expect(page.getByLabel("Serveur")).toHaveValue("demo-web")
+  await expect(
+    page.locator("form").getByRole("button", {
+      name: /^(Tester|Enregistrer|Se connecter)$/,
+    }),
+  ).toHaveText(["Tester", "Enregistrer", "Se connecter"])
+  await page.screenshot({ path: "test-results/modifier.png" })
   await page.getByLabel("Serveur").fill("demo-api")
-  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.keyboard.press("Enter")
   await expect.poll(() => started(page)).toEqual(["demo-web", "demo-api"])
   const open = page.getByRole("region", { name: "Sessions ouvertes" })
   await expect(open.getByRole("listitem")).toHaveCount(1)
+})
+
+test("tester une session ne l'enregistre pas", async ({ page }) => {
+  await fakeBackend(page)
+  const tester = page.getByRole("button", { name: "Tester" })
+  const passed = page.getByText("Connexion réussie")
+  const commands = (command: string) =>
+    page.evaluate(
+      (name) => window.calls.filter((c) => c.command === name),
+      command,
+    )
+  const secret = (id: number) =>
+    page.evaluate(
+      (id) =>
+        window.emit({
+          type: "secret",
+          id,
+          label: "Mot de passe de bob",
+          refused: false,
+        }),
+      id,
+    )
+
+  // Une saisie incomplète n'appelle pas le serveur.
+  await tester.click()
+  await expect(page.getByRole("alert")).toHaveText("Adresse invalide")
+  expect(await commands("test_session")).toEqual([])
+
+  await page.getByLabel("Serveur").fill("bob@demo-web:2222")
+  await tester.click()
+  await expect(tester).toBeDisabled()
+  await expect(page.getByRole("alert")).toBeHidden()
+  await page.screenshot({ path: "test-results/test-en-cours.png" })
+  await secret(5)
+  await page.getByLabel("Mot de passe de bob").fill("s3cret")
+  await page.keyboard.press("Enter")
+  await page.evaluate(() => window.finish())
+  await expect(passed).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/test-reussi.png" })
+  const [call] = await commands("test_session")
+  expect(call?.args.session).toMatchObject({
+    host: "demo-web",
+    port: 2222,
+    user: "bob",
+  })
+  expect(await commands("save_session")).toEqual([])
+  expect(await started(page)).toEqual([])
+
+  // Le résultat ne vaut plus dès que la saisie change.
+  await page.getByLabel("Utilisateur").fill("eve")
+  await expect(passed).toBeHidden()
+
+  await tester.click()
+  await page.evaluate(() => window.finish("Authentification refusée"))
+  await expect(page.getByRole("alert")).toHaveText("Authentification refusée")
+  await expect(tester).toBeEnabled()
+  await page.screenshot({ path: "test-results/test-echec.png" })
+
+  // Modifié en plein test : son résultat et ses questions ne concernent plus la saisie.
+  await tester.click()
+  await page.getByLabel("Utilisateur").fill("bob")
+  await expect(tester).toBeEnabled()
+  await secret(6)
+  await page.evaluate(() => window.finish())
+  await expect
+    .poll(() => answers(page))
+    .toEqual([
+      { id: 5, answers: ["s3cret"], remember: false },
+      { id: 6, answers: null, remember: false },
+    ])
+  await expect(page.getByRole("dialog")).toBeHidden()
+  await expect(passed).toBeHidden()
+
+  // La question attend la palette ; quitter le formulaire y répond.
+  await tester.click()
+  await page.keyboard.press("Control+k")
+  await secret(7)
+  const field = page.getByLabel("Session ou action")
+  await expect(field).toBeFocused()
+  await expect(page.getByLabel("Mot de passe de bob")).toBeHidden()
+  await field.fill("cles")
+  await page.keyboard.press("Enter")
+  await expect
+    .poll(async () => (await answers(page)).at(-1))
+    .toEqual({ id: 7, answers: null, remember: false })
 })
 
 test("importer, ouvrir et passer d'une session à l'autre", async ({ page }) => {

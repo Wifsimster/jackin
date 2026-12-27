@@ -9,7 +9,7 @@ use std::{
 
 use jackin_core::{
     Auth, BoxFuture, HostKeyQuestion, KeyError, KeyInfo, NewKey, Prompter, Questions, Secret,
-    Session, SessionOptions,
+    Session,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     library::Library,
-    sessions::{Event, Sessions, WindowPrompter, hop, lock},
+    sessions::{Event, Sessions, WindowPrompter, lock, options},
     vault,
 };
 
@@ -32,7 +32,7 @@ pub struct Keys {
     comment: String,
 }
 
-fn ssh_folder(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn ssh_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     Ok(home.join(".ssh"))
 }
@@ -180,12 +180,7 @@ pub async fn install_key(
         .public
         .ok_or("La partie publique de cette clé est inconnue : importe d'abord la clé")?;
     let saved = library.session(&session)?;
-    let known_hosts = ssh_folder(&app)?.join("known_hosts");
-    let mut options = SessionOptions {
-        jumps: saved.jumps.into_iter().map(hop).collect(),
-        target: hop(saved.target),
-        known_hosts,
-    };
+    let mut options = options(&app, saved)?;
     let key = Auth::Key { path };
     if options.target.auth == key {
         // Cette clé n'ouvre pas encore le serveur : il faut entrer autrement.

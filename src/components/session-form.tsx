@@ -1,6 +1,7 @@
 import { Radio } from "@base-ui/react/radio"
 import { RadioGroup } from "@base-ui/react/radio-group"
 import {
+  CircleCheckIcon,
   FolderOpenIcon,
   KeyRoundIcon,
   LockIcon,
@@ -8,9 +9,10 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react"
-import { type FormEvent, useEffect, useState } from "react"
+import { type FormEvent, useEffect, useRef, useState } from "react"
 import { ErrorMessage } from "@/components/error-message"
 import { IconPicker } from "@/components/item-icon"
+import { usePrompts } from "@/components/prompts"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -20,10 +22,12 @@ import {
 } from "@/components/ui/segmented-control"
 import {
   type Auth,
+  answerPrompt,
   defaultKey,
   listKeys,
   pickKey,
   type SavedSession,
+  testSession,
 } from "@/lib/backend"
 import {
   type Draft,
@@ -42,21 +46,43 @@ const KINDS = [
 export function SessionForm(props: {
   session: SavedSession
   folders: string[][]
+  paletteOpen: boolean
+  onNotice: (text: string) => void
   onSubmit: (session: SavedSession, connect: boolean) => Promise<void>
 }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(props.session))
   const [error, setError] = useState<string | null>(null)
   const [keys, setKeys] = useState<string[]>([])
+  const [test, setTest] = useState<"running" | "passed" | null>(null)
+  const [prompts, onEvent] = usePrompts(props.onNotice)
+  /** Le test en cours, et la question qu'il attend peut-être. */
+  const running = useRef<{ question?: number } | null>(null)
   const isNew = !props.session.id
-  const set = (change: Partial<Draft>) =>
+
+  /** Le résultat ne vaut que pour ce qui a été testé. */
+  const dropTest = () => {
+    const question = running.current?.question
+    // Sans réponse, Rust attendrait indéfiniment.
+    if (question !== undefined) void answerPrompt(question, null)
+    running.current = null
+    setTest(null)
+  }
+  const set = (change: Partial<Draft>) => {
+    dropTest()
     setDraft((previous) => ({ ...previous, ...change }))
-  const setJump = (index: number, change: Partial<HopDraft>) =>
+  }
+  const setJump = (index: number, change: Partial<HopDraft>) => {
+    dropTest()
     setDraft((previous) => ({
       ...previous,
       jumps: previous.jumps.map((jump, i) =>
         i === index ? { ...jump, ...change } : jump,
       ),
     }))
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: en quittant le formulaire seulement
+  useEffect(() => dropTest, [])
 
   useEffect(() => {
     // Une aide à la saisie : sans elle, le champ reste utilisable.
@@ -74,14 +100,43 @@ export function SessionForm(props: {
     )
   }, [isNew])
 
+  /** La session saisie, ou rien si elle est incomplète : l'erreur s'affiche. */
+  const read = () => {
+    dropTest()
+    const result = fromDraft(draft, props.session, props.folders)
+    const isInvalid = typeof result === "string"
+    setError(isInvalid ? result : null)
+    return isInvalid ? null : result
+  }
+  const runTest = async () => {
+    const session = read()
+    if (!session) return
+    const current: { question?: number } = {}
+    running.current = current
+    setTest("running")
+    try {
+      await testSession(session, (event) => {
+        if (running.current === current) {
+          if ("id" in event) current.question = event.id
+          onEvent(event)
+        } else if ("id" in event) void answerPrompt(event.id, null)
+      })
+      if (running.current === current) setTest("passed")
+    } catch (reason) {
+      if (running.current !== current) return
+      setTest(null)
+      setError(String(reason))
+    }
+    if (running.current === current) running.current = null
+  }
+  const save = (connect: boolean) => {
+    const session = read()
+    if (!session) return
+    props.onSubmit(session, connect).catch((reason) => setError(String(reason)))
+  }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const { submitter } = event.nativeEvent as SubmitEvent
-    const result = fromDraft(draft, props.session, props.folders)
-    if (typeof result === "string") return setError(result)
-    setError(null)
-    const connect = submitter?.getAttribute("value") !== "save"
-    props.onSubmit(result, connect).catch((reason) => setError(String(reason)))
+    save(true)
   }
 
   return (
@@ -275,15 +330,36 @@ export function SessionForm(props: {
         </section>
 
         {error && <ErrorMessage>{error}</ErrorMessage>}
+        {test === "passed" && (
+          <p
+            className="flex items-center gap-2 text-sm text-success-foreground"
+            role="status"
+          >
+            <CircleCheckIcon className="size-4" />
+            Connexion réussie
+          </p>
+        )}
         <div className="flex gap-2">
-          <Button className="flex-1" size="lg" type="submit" value="connect">
-            Se connecter
+          <Button
+            loading={test === "running"}
+            onClick={runTest}
+            size="lg"
+            title="Vérifier la connexion sans enregistrer"
+            variant="outline"
+          >
+            Tester
           </Button>
-          <Button size="lg" type="submit" value="save" variant="outline">
+          <Button onClick={() => save(false)} size="lg" variant="outline">
             Enregistrer
+          </Button>
+          {/* Seul bouton d'envoi : Entrée se connecte. */}
+          <Button className="flex-1" size="lg" type="submit">
+            Se connecter
           </Button>
         </div>
       </form>
+      {/* Une question attend que la palette se ferme : elle prendrait la saisie en cours. */}
+      {!props.paletteOpen && prompts}
     </main>
   )
 }
