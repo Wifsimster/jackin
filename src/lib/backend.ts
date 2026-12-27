@@ -252,6 +252,8 @@ export const importBackup = () => invoke<ImportReport | null>("import_backup")
 export const pickImport = () => invoke<string | null>("pick_import")
 export const importSessions = (path: string) =>
   invoke<ImportReport>("import_sessions", { path })
+/** Serveurs de `~/.ssh/config`. */
+export const importSshConfig = () => invoke<ImportReport>("import_ssh_config")
 
 export const listKeys = () => invoke<Keys>("list_keys")
 export const describeKey = (path: string) =>

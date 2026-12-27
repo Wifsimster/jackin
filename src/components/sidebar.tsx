@@ -73,6 +73,7 @@ type Props = Actions & {
   onSelect: (tab: number) => void
   onClose: (tab: number) => void
   onImport: () => void
+  onImportSsh: () => void
   onKeys: () => void
   onBackups: () => void
   showsKeys: boolean
@@ -179,15 +180,26 @@ export function Sidebar(props: Props) {
             <div className="flex flex-col items-start gap-2 px-2 py-1 text-muted-foreground text-sm">
               {searching ? "Aucun résultat." : "Aucune session pour l'instant."}
               {!searching && (
-                <Button
-                  className="max-w-full"
-                  onClick={props.onImport}
-                  size="xs"
-                  variant="outline"
-                >
-                  <ImportIcon />
-                  <span className="truncate">Importer depuis MobaXterm</span>
-                </Button>
+                <>
+                  <Button
+                    className="max-w-full"
+                    onClick={props.onImport}
+                    size="xs"
+                    variant="outline"
+                  >
+                    <ImportIcon />
+                    <span className="truncate">Importer depuis MobaXterm</span>
+                  </Button>
+                  <Button
+                    className="max-w-full"
+                    onClick={props.onImportSsh}
+                    size="xs"
+                    variant="outline"
+                  >
+                    <ImportIcon />
+                    <span className="truncate">Importer .ssh/config</span>
+                  </Button>
+                </>
               )}
             </div>
           )}
@@ -223,6 +235,10 @@ export function Sidebar(props: Props) {
             <MenuItem onClick={props.onImport}>
               <ImportIcon />
               Importer depuis MobaXterm
+            </MenuItem>
+            <MenuItem onClick={props.onImportSsh}>
+              <ImportIcon />
+              Importer depuis .ssh/config
             </MenuItem>
             <MenuItem onClick={props.onBackups}>
               <DatabaseBackupIcon />

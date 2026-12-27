@@ -25,7 +25,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Clavier | Ctrl+K ouvre une palette : sessions ouvertes, sessions enregistrées, actions. Les [raccourcis](#raccourcis) évitent les touches du shell, sauf Ctrl+K |
 | Icônes | Une par session et par dossier, choisie dans une liste fixe. Seul son identifiant est enregistré |
 | MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
-| `~/.ssh/config` | Import seulement, jamais modifié |
+| `~/.ssh/config` | Import seulement, jamais modifié, `Include` et `ProxyJump` compris. Les blocs `Match` sont ignorés ; `ProxyCommand` et les dépôts Git sont écartés et signalés |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
 | Vieux algorithmes | Désactivés, activables serveur par serveur |
 | Clés | Dans `~/.ssh`, au format OpenSSH, utilisables par les autres outils. JackIn n'en écrase et n'en supprime aucune |

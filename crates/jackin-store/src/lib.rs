@@ -2,6 +2,7 @@
 
 mod backups;
 mod mobaxterm;
+mod ssh_config;
 
 use std::{
     collections::HashSet,
@@ -15,6 +16,7 @@ use uuid::Uuid;
 use backups::Backups;
 pub use backups::{Backup, Reason};
 pub use mobaxterm::{Imported, parse as parse_mobaxterm};
+pub use ssh_config::read as read_ssh_config;
 
 const VERSION: u32 = 1;
 

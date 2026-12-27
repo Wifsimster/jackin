@@ -138,6 +138,8 @@ async function fakeBackend(page: Page) {
           return null
         case "export_library":
           return "D:\\connexions-jackin.toml"
+        case "import_ssh_config":
+          return { added: 2, known: 0, skipped: { "dépôt Git": 1 } }
         case "import_backup":
           return { added: 0, known: 3, skipped: {} }
         case "read_library":
@@ -758,6 +760,14 @@ test("des sessions illisibles proposent une sauvegarde", async ({ page }) => {
   await expect(dialog).toBeHidden()
   await expect(
     page.getByRole("button", { name: "Prod", exact: true }),
+  ).toBeVisible()
+})
+
+test("les serveurs de .ssh/config s'importent en un clic", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer .ssh/config" }).click()
+  await expect(
+    page.getByText("2 sessions importées · ignorées : 1 dépôt Git"),
   ).toBeVisible()
 })
 
