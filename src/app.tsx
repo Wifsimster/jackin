@@ -14,7 +14,7 @@ import {
   SearchIcon,
   UnplugIcon,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
 import { BackupsDialog } from "@/components/backups-dialog"
 import { ErrorMessage } from "@/components/error-message"
@@ -29,7 +29,7 @@ import {
 } from "@/components/prompts"
 import { SessionForm } from "@/components/session-form"
 import { Sidebar } from "@/components/sidebar"
-import { StatusDot, type Tab } from "@/components/status"
+import { newTab, StatusDot, type Tab } from "@/components/status"
 import { TerminalView } from "@/components/terminal-view"
 import { TitleBar } from "@/components/title-bar"
 import { Button } from "@/components/ui/button"
@@ -51,6 +51,7 @@ import {
   saveFolder,
   saveSession,
 } from "@/lib/backend"
+import { afterLoss, planRetry } from "@/lib/retry"
 import {
   address,
   type Drop,
@@ -103,14 +104,21 @@ export function App() {
     enabled: true,
     hidden: [],
   })
+  /** Sessions ouvertes, à retrouver au prochain lancement. */
+  const [remembered, setRemembered] = useStored<string[]>("jackin.tabs", [])
+  const restored = useRef(false)
   const nextId = useRef(1)
 
   const fail = (reason: unknown) => setNotice(String(reason))
-  const refresh = () => readLibrary().then(setLibrary)
+  const refresh = async () => {
+    const read = await readLibrary()
+    setLibrary(read)
+    return read
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: au démarrage seulement
   useEffect(() => {
-    refresh().catch((reason) => {
+    refresh().then(restoreTabs, (reason) => {
       setProblem(String(reason))
       setBackups(true)
     })
@@ -122,6 +130,23 @@ export function App() {
     const timer = setTimeout(() => setNotice(null), 10_000)
     return () => clearTimeout(timer)
   }, [notice])
+
+  /** Sans se connecter : rien ne part vers un serveur avant un geste. */
+  const restoreTabs = ({ sessions }: Library) => {
+    if (restored.current) return
+    restored.current = true
+    const saved = remembered.flatMap(
+      (id) => sessions.find((session) => session.id === id) ?? [],
+    )
+    const idle = saved.map((session) =>
+      newTab(nextId.current++, session, "idle"),
+    )
+    setTabs((all) => [...idle, ...all])
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `setRemembered` ne change jamais
+  useEffect(() => {
+    if (restored.current) setRemembered(tabs.map((tab) => tab.session.id))
+  }, [tabs])
 
   const showForm = (session: SavedSession) =>
     setView({ kind: "form", key: nextId.current++, session })
@@ -136,35 +161,61 @@ export function App() {
       return showForm(session)
     }
     const id = nextId.current++
-    const tab: Tab = {
-      id,
-      attempt: 0,
-      opened: false,
-      session,
-      status: "connecting",
-      prompt: null,
-    }
-    setTabs((all) => [...all, tab])
+    setTabs((all) => [...all, newTab(id, session, "connecting")])
     showTab(id)
   }
   const open = (session: SavedSession) => {
     const existing = tabs.find((tab) => tab.session.id === session.id)
     if (!existing) return openNew(session)
+    if (existing.status === "idle") return reconnect(existing, session)
     showTab(existing.id)
   }
-  const reconnect = (tab: Tab, session: SavedSession) => {
+  const relaunch = (tab: Tab, session: SavedSession, retries: number) =>
     patch(tab.id, {
       attempt: tab.attempt + 1,
       session,
       status: "connecting",
       message: undefined,
       prompt: null,
+      retries,
+      retryAt: null,
     })
+  const reconnect = (tab: Tab, session: SavedSession) => {
+    // Importée sans utilisateur : à compléter une fois, comme pour une nouvelle.
+    if (!session.user) {
+      setNotice("Indique l'utilisateur de cette session")
+      return showForm(session)
+    }
+    relaunch(tab, session, 0)
     showTab(tab.id)
   }
   /** La session a pu être modifiée depuis son ouverture. */
   const current = (tab: Tab) =>
     sessions.find((s) => s.id === tab.session.id) ?? tab.session
+  const retry = useEffectEvent((tab: Tab) =>
+    relaunch(tab, current(tab), tab.retries + 1),
+  )
+  useEffect(() => {
+    const timers = tabs.map((tab) =>
+      tab.retryAt === null
+        ? undefined
+        : setTimeout(
+            () => retry(tab),
+            // Très négatif, le délai déborderait et deviendrait positif.
+            Math.max(0, tab.retryAt - Date.now()),
+          ),
+    )
+    return () => timers.forEach(clearTimeout)
+  }, [tabs])
+  useEffect(() => {
+    // Le réseau revient : inutile d'attendre la fin d'un long délai.
+    const hurry = () =>
+      setTabs((all) =>
+        all.map((t) => (t.retryAt === null ? t : { ...t, retryAt: 0 })),
+      )
+    window.addEventListener("online", hurry)
+    return () => window.removeEventListener("online", hurry)
+  }, [])
   const close = (id: number) => {
     const index = tabs.findIndex((tab) => tab.id === id)
     const left = tabs.filter((tab) => tab.id !== id)
@@ -192,7 +243,9 @@ export function App() {
     if (connect) {
       // Corriger une session en échec la relance, sans laisser l'ancienne ouverte.
       const failed = tabs.find(
-        (tab) => tab.session.id === saved.id && tab.status === "failed",
+        (tab) =>
+          tab.session.id === saved.id &&
+          (tab.status === "failed" || tab.status === "idle"),
       )
       return failed ? reconnect(failed, saved) : openNew(saved)
     }
@@ -306,20 +359,36 @@ export function App() {
       case "notice":
         return setNotice(event.message)
       case "connected":
-        return patch(id, { status: "connected", opened: true })
-      case "failed":
         return patch(id, {
-          status: "failed",
-          message: event.message,
-          prompt: null,
+          status: "connected",
+          opened: true,
+          connectedAt: Date.now(),
         })
+      case "failed":
+        return setTabs((all) =>
+          all.map((tab) => {
+            if (tab.id !== id) return tab
+            // Seul un essai automatique se répète : une première connexion doit dire son échec.
+            const change: Partial<Tab> =
+              event.temporary && tab.retries > 0
+                ? planRetry(tab, Date.now())
+                : { status: "failed", message: event.message, prompt: null }
+            return { ...tab, ...change }
+          }),
+        )
       case "closed":
+        if (event.lost)
+          return setTabs((all) =>
+            all.map((tab) =>
+              tab.id === id ? { ...tab, ...afterLoss(tab, Date.now()) } : tab,
+            ),
+          )
         return patch(id, {
           status: "ended",
           prompt: null,
           message:
             event.status === null
-              ? "Connexion coupée"
+              ? "Session terminée"
               : `Session terminée (code ${event.status})`,
         })
       default:
@@ -497,6 +566,7 @@ export function App() {
           )}
           {tabs.map(
             (tab) =>
+              tab.status !== "idle" &&
               (tab.opened || tab.status !== "failed") && (
                 <TerminalView
                   active={tab === active}
@@ -510,6 +580,13 @@ export function App() {
                   saved={tab.session}
                 />
               ),
+          )}
+          {active?.status === "idle" && (
+            <Idle
+              key={active.id}
+              onConnect={() => reconnect(active, current(active))}
+              tab={active}
+            />
           )}
           {active?.status === "failed" && (
             <Failure
@@ -567,7 +644,10 @@ export function App() {
             </span>
             <span className="whitespace-nowrap text-muted-foreground">
               {active.status === "connecting" && "Connexion…"}
+              {active.status === "idle" && "Non connectée"}
               {active.status === "ended" && active.message}
+              {active.retryAt !== null &&
+                `, nouvel essai à ${clock.format(active.retryAt)}`}
             </span>
           </>
         )}
@@ -582,6 +662,16 @@ export function App() {
           <Button onClick={install} size="xs">
             <DownloadIcon />
             Installer la {update}
+          </Button>
+        )}
+        {active && active.retryAt !== null && (
+          <Button
+            onClick={() => patch(active.id, { retryAt: null })}
+            size="xs"
+            title="Ne plus se reconnecter automatiquement"
+            variant="ghost"
+          >
+            Arrêter
           </Button>
         )}
         {active?.status === "ended" && (
@@ -648,6 +738,28 @@ export function App() {
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
       <AboutDialog onClose={() => setAbout(false)} open={about} />
     </div>
+  )
+}
+
+const clock = new Intl.DateTimeFormat("fr", { timeStyle: "medium" })
+
+/** Un onglet du lancement précédent, pas encore reconnecté. */
+function Idle(props: { tab: Tab; onConnect: () => void }) {
+  return (
+    <main className="grid flex-1 place-items-center p-6">
+      <div className="flex max-w-lg flex-col items-center gap-4 text-center">
+        <h1 className="font-semibold text-lg">
+          {displayName(props.tab.session)}
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          Ouverte la dernière fois. JackIn attend ton accord pour s'y
+          reconnecter.
+        </p>
+        <Button autoFocus onClick={props.onConnect}>
+          Se connecter
+        </Button>
+      </div>
+    </main>
   )
 }
 

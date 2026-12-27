@@ -335,20 +335,27 @@ impl Credits {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// Le shell s'est terminé, avec son code s'il en a donné un.
+    Exited(Option<u32>),
+    /// Connexion coupée, ou shell arrêté par le serveur, par exemple quand il redémarre.
+    Lost,
+}
+
 pub struct Shell {
     read: ChannelReadHalf,
     write: ChannelWriteHalf<Msg>,
 }
 
 impl Shell {
-    /// Relie le terminal à l'interface jusqu'à la fin du shell. Retourne son code de sortie, ou
-    /// `None` si la connexion a été coupée.
+    /// Relie le terminal à l'interface jusqu'à la fin du shell.
     pub async fn run(
         self,
         mut input: mpsc::UnboundedReceiver<Input>,
         credits: Arc<Credits>,
         mut output: impl FnMut(Vec<u8>) + Send,
-    ) -> Option<u32> {
+    ) -> End {
         let Self { mut read, write } = self;
         // Écriture à part : Ctrl+C doit partir même quand la lecture est suspendue. Mais russh n'écrit
         // plus dès que 100 paquets attendent d'être lus : chaque frappe en fait donc lire.
@@ -369,6 +376,7 @@ impl Shell {
         };
         let reader = async {
             let mut status = None;
+            let mut killed = false;
             let mut batch = Vec::new();
             let mut next_output = Instant::now();
             let mut pace = Pace::default();
@@ -377,7 +385,7 @@ impl Shell {
                 let asked = Instant::now();
                 let mut next = read.wait().await;
                 let pause = asked.elapsed();
-                let mut ended = false;
+                let mut end = None;
                 // Regroupe un flot de petits morceaux, sans jamais retarder un écho isolé.
                 loop {
                     match next {
@@ -385,8 +393,13 @@ impl Shell {
                             batch.extend_from_slice(&data);
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+                        Some(ChannelMsg::ExitSignal { .. }) => killed = true,
+                        Some(ChannelMsg::Close) if !killed => {
+                            end = Some(End::Exited(status));
+                            break;
+                        }
                         Some(ChannelMsg::Close) | None => {
-                            ended = true;
+                            end = Some(status.map_or(End::Lost, |code| End::Exited(Some(code))));
                             break;
                         }
                         Some(_) => {}
@@ -404,14 +417,14 @@ impl Shell {
                     output(std::mem::take(&mut batch));
                     next_output = Instant::now() + pace.after(pause, asked.elapsed() - pause);
                 }
-                if ended {
-                    return status;
+                if let Some(end) = end {
+                    return end;
                 }
             }
         };
         tokio::select! {
-            status = reader => status,
-            () = writer => None,
+            end = reader => end,
+            () = writer => End::Lost,
         }
     }
 }
