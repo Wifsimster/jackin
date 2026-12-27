@@ -1579,7 +1579,9 @@ test("le volume affiché est accusé, la session se ferme", async ({ page }) => 
 /** Coupe la connexion, clique sur « Reconnecter » et attend la nouvelle session. */
 async function cutAndReconnect(page: Page) {
   const before = (await started(page)).length
-  await page.evaluate(() => window.emit({ type: "closed", status: null }))
+  await page.evaluate(() =>
+    window.emit({ type: "closed", status: null, lost: true }),
+  )
   await expect(page.getByText("Connexion coupée")).toBeVisible()
   await page.getByRole("button", { name: "Reconnecter" }).click()
   await expect.poll(() => started(page)).toHaveLength(before + 1)
@@ -1667,6 +1669,74 @@ test("une reconnexion impossible garde le terminal et dit pourquoi", async ({
   await expect(page.getByRole("alert")).toBeHidden()
   await expect.poll(() => started(page)).toHaveLength(3)
   expect(await screen(page)).toContain("résultat précieux")
+})
+
+test("une coupure se répare toute seule, un refus arrête les essais", async ({
+  page,
+}) => {
+  await connect(page)
+  await page.evaluate(() => window.output("résultat précieux\r\n"))
+  const emit = (event: object) => page.evaluate((e) => window.emit(e), event)
+  const sessions = async () => (await started(page)).length
+  const bar = page.getByRole("contentinfo")
+
+  await emit({ type: "closed", status: null, lost: true })
+  await expect(bar.getByText(/coupée, nouvel essai à \d/)).toBeVisible()
+  await page.screenshot({ path: "test-results/nouvel-essai.png" })
+  await expect.poll(sessions).toBe(2)
+  // Serveur encore absent : on réessaie, sans rien ajouter dans le terminal.
+  await emit({ type: "failed", message: "Injoignable", temporary: true })
+  await expect(page.getByRole("alert")).toBeHidden()
+  await expect.poll(sessions).toBe(3)
+  await emit({ type: "connected" })
+  await expect(
+    page.getByRole("img", { name: "Connectée" }).first(),
+  ).toBeVisible()
+  expect((await screen(page)).match(/Reconnexion/g)).toHaveLength(1)
+
+  // Le retour du réseau n'attend pas la fin du délai.
+  await emit({ type: "closed", status: null, lost: true })
+  await page.evaluate(() => window.dispatchEvent(new Event("online")))
+  await expect.poll(sessions, { timeout: 3000 }).toBe(4)
+  await emit({ type: "failed", message: "Authentification refusée" })
+  await expect(page.getByRole("alert")).toHaveText("Authentification refusée")
+
+  await page.getByRole("button", { name: "Réessayer" }).click()
+  await expect.poll(sessions).toBe(5)
+  await emit({ type: "connected" })
+  await emit({ type: "closed", status: null, lost: true })
+  await bar.getByRole("button", { name: "Arrêter" }).click()
+  await expect(bar.getByText(/nouvel essai/)).toBeHidden()
+  await page.waitForTimeout(1500)
+  expect(await sessions()).toBe(5)
+
+  // Quitter le shell n'est pas une coupure.
+  await bar.getByRole("button", { name: "Reconnecter" }).click()
+  await expect.poll(sessions).toBe(6)
+  await emit({ type: "connected" })
+  await emit({ type: "closed", status: null })
+  await expect(bar.getByText("Session terminée")).toBeVisible()
+  await page.waitForTimeout(1500)
+  expect(await sessions()).toBe(6)
+})
+
+test("les sessions ouvertes reviennent au lancement, sans se connecter", async ({
+  page,
+}) => {
+  await connect(page)
+  const [session] = await page.evaluate(() => window.saved)
+  await page.addInitScript((session) => {
+    if (session) window.saved = [session]
+  }, session)
+  await page.reload()
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  await open.getByRole("button", { name: /^Non connectée/ }).click()
+  expect(await started(page)).toEqual([])
+  await page.screenshot({ path: "test-results/onglet-repris.png" })
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect.poll(() => started(page)).toEqual(["demo-web"])
+  await expect(open.getByRole("listitem")).toHaveCount(1)
 })
 
 test("un tunnel impossible est expliqué", async ({ page }) => {

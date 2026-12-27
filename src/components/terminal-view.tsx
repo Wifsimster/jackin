@@ -78,6 +78,8 @@ export function TerminalView({
   const terminal = useRef<Terminal>(null)
   const fitted = useRef<FitAddon>(null)
   const connection = useRef<Session>(null)
+  /** Un shell a laissé son affichage : à remettre d'aplomb avant le suivant. */
+  const used = useRef(false)
   /** Celle que le moniteur peut mesurer. */
   const [session, setSession] = useState<Session | null>(null)
   /** `null` : pas de mesures sur ce serveur, ou session finie. */
@@ -247,15 +249,19 @@ export function TerminalView({
     const term = terminal.current
     if (!ready || !term) return
     const opening = new Session()
-    const used = connection.current !== null
     connection.current = opening
     let abandoned = false
     // Une session remplacée ne doit plus rien changer à l'écran.
     const report = (event: SessionEvent | MonitorEvent) => {
-      if (!abandoned) emit(event)
+      if (abandoned) return
+      if (event.type === "connected") used.current = true
+      emit(event)
     }
     const open = async () => {
-      if (used) await prepareNewShell(term)
+      if (used.current) {
+        used.current = false
+        await prepareNewShell(term)
+      }
       if (abandoned) return
       const started = begin(opening, term, report)
       setSession(opening)

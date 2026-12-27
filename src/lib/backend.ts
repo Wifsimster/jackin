@@ -78,8 +78,10 @@ export type SessionEvent =
   | Prompt
   | { type: "notice"; message: string }
   | { type: "connected" }
-  | { type: "failed"; message: string }
-  | { type: "closed"; status: number | null }
+  /** `temporary` : réessayer plus tard peut suffire. */
+  | { type: "failed"; message: string; temporary?: boolean }
+  /** `lost` : connexion coupée, personne n'a quitté le shell. */
+  | { type: "closed"; status: number | null; lost?: boolean }
 
 export type ImportReport = {
   added: number

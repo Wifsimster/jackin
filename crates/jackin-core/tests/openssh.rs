@@ -12,7 +12,7 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, Error, Hop, HostKeyQuestion, Input, NewKey, Prompter, Questions,
+    Auth, BoxFuture, Credits, End, Error, Hop, HostKeyQuestion, Input, NewKey, Prompter, Questions,
     Secret, Session, SessionOptions, generate_key,
 };
 use tokio::{
@@ -166,7 +166,7 @@ struct Terminal {
     screen: Arc<Mutex<Vec<u8>>>,
     received: Arc<AtomicUsize>,
     credits: Arc<Credits>,
-    done: tokio::task::JoinHandle<Option<u32>>,
+    done: tokio::task::JoinHandle<End>,
 }
 
 /// `keep` : conserve l'écran et accuse réception aussitôt, comme une interface rapide.
@@ -262,7 +262,17 @@ async fn shell_input_resize_utf8_and_exit_code() {
     terminal.send("stty size\n");
     terminal.wait_for("50 132").await;
     terminal.send("exit 7\n");
-    assert_eq!(terminal.done.await.unwrap(), Some(7));
+    assert_eq!(terminal.done.await.unwrap(), End::Exited(Some(7)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_shell_is_a_lost_connection() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, true).await;
+    terminal.send("exec sh\n");
+    terminal.send("kill -9 $$\n");
+    assert_eq!(terminal.done.await.unwrap(), End::Lost);
 }
 
 #[tokio::test(flavor = "multi_thread")]

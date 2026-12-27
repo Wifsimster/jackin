@@ -290,7 +290,7 @@ export function PassphraseDialog(props: {
 export function InstallKeyDialog(props: {
   info: KeyInfo
   sessions: SavedSession[]
-  onSave: (session: SavedSession) => Promise<void>
+  onSave: (session: SavedSession) => Promise<unknown>
   onNotice: (text: string) => void
   onClose: () => void
   onDone: Done

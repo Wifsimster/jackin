@@ -22,4 +22,4 @@ pub use keys::{
 pub use links::{LinkTarget, classify_link};
 pub use monitor::{Disk, Memory, Network, Reading};
 pub use prompt::{BoxFuture, HostKeyQuestion, Prompter, Question, Questions, Secret};
-pub use session::{Credits, Hop, Input, Session, SessionOptions, Shell};
+pub use session::{Credits, End, Hop, Input, Session, SessionOptions, Shell};

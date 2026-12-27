@@ -47,7 +47,7 @@ type Dialog =
 
 export function KeysView(props: {
   sessions: SavedSession[]
-  onSave: (session: SavedSession) => Promise<void>
+  onSave: (session: SavedSession) => Promise<unknown>
   onNotice: (text: string) => void
 }) {
   const { onNotice } = props

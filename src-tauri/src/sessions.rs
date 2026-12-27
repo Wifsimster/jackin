@@ -7,7 +7,7 @@ use std::{
 };
 
 use jackin_core::{
-    Auth, BoxFuture, Credits, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions,
+    Auth, BoxFuture, Credits, End, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions,
     Reading, Secret, Session, SessionOptions, classify_link,
 };
 use jackin_store::SavedSession;
@@ -101,10 +101,13 @@ pub enum Event {
     MonitorUnavailable,
     Failed {
         message: String,
+        /// Réessayer plus tard peut suffire.
+        temporary: bool,
     },
-    /// `status` absent : connexion coupée.
     Closed {
         status: Option<u32>,
+        /// Connexion coupée : personne n'a quitté le shell.
+        lost: bool,
     },
 }
 
@@ -227,17 +230,25 @@ pub fn start_session(
             )
             .await;
             let _ = events.send(match end {
-                Ok(status) => {
-                    match status {
-                        Some(status) => tracing::info!(server, status, "session terminée"),
-                        None => tracing::warn!(server, "connexion coupée"),
+                Ok(End::Exited(status)) => {
+                    tracing::info!(server, status, "session terminée");
+                    Event::Closed {
+                        status,
+                        lost: false,
                     }
-                    Event::Closed { status }
+                }
+                Ok(End::Lost) => {
+                    tracing::warn!(server, "connexion coupée");
+                    Event::Closed {
+                        status: None,
+                        lost: true,
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(server, "échec : {error}");
                     Event::Failed {
                         message: error.to_string(),
+                        temporary: error.is_temporary(),
                     }
                 }
             });
@@ -315,7 +326,7 @@ async fn run(
     visible: watch::Receiver<bool>,
     output: Channel<InvokeResponseBody>,
     events: &Channel<Event>,
-) -> Result<Option<u32>, jackin_core::Error> {
+) -> Result<End, jackin_core::Error> {
     let session = Arc::new(Session::connect(options, prompter).await?);
     let shell = session.shell(cols, rows).await?;
     if let Some(live) = lock(&app.state::<Sessions>().live).get_mut(id) {
@@ -336,12 +347,12 @@ async fn run(
     let shell = shell.run(commands, credits, move |data| {
         let _ = output.send(InvokeResponseBody::Raw(data));
     });
-    let status = tokio::select! {
-        status = shell => status,
-        () = monitor => None,
+    let end = tokio::select! {
+        end = shell => end,
+        () = monitor => End::Lost,
     };
     session.disconnect().await;
-    Ok(status)
+    Ok(end)
 }
 
 /// `None` refuse ou annule.

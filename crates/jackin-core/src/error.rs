@@ -61,3 +61,25 @@ pub enum Error {
     #[error("Erreur SSH : {0}")]
     Ssh(#[from] russh::Error),
 }
+
+impl Error {
+    /// Vrai si réessayer plus tard, sans rien changer, a une chance d'aboutir. Jamais pour un refus :
+    /// insister finirait par bloquer le compte.
+    pub fn is_temporary(&self) -> bool {
+        match self {
+            Self::Connect { .. } | Self::Timeout(_) | Self::Jump { .. } => true,
+            Self::Ssh(error) => matches!(
+                error,
+                russh::Error::IO(_)
+                    | russh::Error::HUP
+                    | russh::Error::Disconnect
+                    | russh::Error::ConnectionTimeout
+                    | russh::Error::KeepaliveTimeout
+                    | russh::Error::InactivityTimeout
+                    | russh::Error::SendError
+                    | russh::Error::RecvError
+            ),
+            _ => false,
+        }
+    }
+}

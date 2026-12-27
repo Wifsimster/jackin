@@ -95,7 +95,9 @@ Une page encore en préparation sur le serveur s'ouvre dans le navigateur de vot
 
 ### Reprendre après une coupure
 
-Si la connexion tombe, ce qui était affiché reste à l'écran. Un bouton « Reconnecter » relance la session au même endroit de la fenêtre.
+Si la connexion tombe, ce qui était affiché reste à l'écran et JackIn se reconnecte tout seul dès que possible, au même endroit de la fenêtre.
+
+Au lancement suivant, vos serveurs ouverts sont encore dans la liste. JackIn attend votre clic pour s'y connecter.
 
 ## Une connexion de confiance
 
@@ -132,7 +134,7 @@ Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniqu
 | Disponible | Prévu | Hors périmètre de la première version |
 |---|---|---|
 | Serveurs, dossiers, icônes, recherche et raccourcis clavier | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
-| Import depuis MobaXterm | Reconnexion automatique | Synchronisation entre plusieurs PC |
+| Import depuis MobaXterm, sauvegardes et reconnexion automatique | | Synchronisation entre plusieurs PC |
 | Suivi de la santé du serveur | Réglages : thèmes, polices, choix des raccourcis | Comptes utilisateurs |
 | Gestion des clés | Export et import des réglages | Versions Mac et Linux |
 | Mises à jour intégrées | Interface en anglais | |
