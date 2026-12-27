@@ -17,6 +17,14 @@ use tauri_plugin_window_state::StateFlags;
 fn main() {
     let started = diagnostics::Started::now();
     tauri::Builder::default()
+        // Chaque JackIn réécrit tout le fichier des sessions : un second effacerait ce que le premier
+        // vient d'enregistrer. En premier, pour s'arrêter avant d'avoir rien ouvert.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

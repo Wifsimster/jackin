@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline"
@@ -337,11 +338,24 @@ try {
   await opened.nth(1).waitFor({ state: "detached" })
   await isShown(0)
 
+  // Relancé, JackIn ramène sa fenêtre au lieu d'en ouvrir une autre.
+  const program = `${process.env.LOCALAPPDATA}\\JackIn\\jackin.exe`
+  await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke("press_window_button", { button: "minimize" }),
+  )
+  for (let i = 0; i < 20 && !(await inWindow("is_minimized")); i++) await sleep(100)
+  assert.ok(await inWindow("is_minimized"), "la fenêtre ne s'est pas réduite")
+  const second = spawn(program, { stdio: "ignore" })
+  const stopped = once(second, "exit").then(() => true)
+  assert.ok(await Promise.race([stopped, sleep(15_000, false)]), "un second JackIn est resté ouvert")
+  for (let i = 0; i < 20 && (await inWindow("is_minimized")); i++) await sleep(100)
+  assert.equal(await inWindow("is_minimized"), false, "la fenêtre n'est pas revenue")
+
   // Un ralentissement de JackIn touche toutes les relances, un à-coup de la machine rarement les trois.
   const startups = []
   for (let i = 0; i < 3; i++) {
     await closedWindow(page)
-    spawn(`${process.env.LOCALAPPDATA}\\JackIn\\jackin.exe`, { detached: true, stdio: "ignore" })
+    spawn(program, { detached: true, stdio: "ignore" })
     page = await openedWindow()
     startups.push((await measured()).startupMs)
   }
