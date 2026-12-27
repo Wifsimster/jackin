@@ -71,6 +71,7 @@ Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. L
 | Ctrl+Maj+W | Fermer le serveur affiché |
 | Ctrl+Maj+B | Afficher ou masquer la liste des serveurs |
 | Ctrl+Maj+F | Chercher dans ce que le serveur a affiché |
+| Ctrl+, | Régler les couleurs, la police, le comportement et ces raccourcis |
 
 ![Recherche d'un serveur avec Ctrl+K : les serveurs ouverts, puis ceux qui sont enregistrés](docs/captures/palette.png)
 
@@ -138,7 +139,7 @@ Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniqu
 |---|---|---|
 | Serveurs, dossiers, icônes, recherche et raccourcis clavier | Plusieurs serveurs côte à côte à l'écran | Explorateur de fichiers du serveur |
 | Import depuis MobaXterm, sauvegardes et reconnexion automatique | | Synchronisation entre plusieurs PC |
-| Suivi de la santé du serveur | Réglages : thèmes, polices, choix des raccourcis | Comptes utilisateurs |
+| Suivi de la santé du serveur, réglages | | Comptes utilisateurs |
 | Gestion des clés | Export et import des réglages | Versions Mac et Linux |
 | Mises à jour intégrées | Interface en anglais | |
 

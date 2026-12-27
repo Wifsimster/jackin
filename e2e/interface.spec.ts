@@ -1546,6 +1546,59 @@ test("chercher dans le terminal et enregistrer son affichage", async ({
   expect((await saved())?.text).toContain(`Erreur 1\r\n${long}fin\r\nrien`)
 })
 
+test("les réglages s'appliquent tout de suite et sont retenus", async ({
+  page,
+}) => {
+  await connect(page)
+  await page.evaluate(() => window.output("erreur fatale ici\r\n$ "))
+  const terminal = page.getByTestId("terminal")
+  const size = () =>
+    terminal
+      .locator(".xterm-rows")
+      .evaluate((rows) => getComputedStyle(rows).fontSize)
+  await expect.poll(size).toBe("14px")
+
+  await page.keyboard.press("Control+,")
+  const dialog = page.getByRole("dialog", { name: "Réglages" })
+  await dialog.getByRole("button", { name: "Augmenter la taille" }).click()
+  await expect.poll(size).toBe("15px")
+  await dialog.getByRole("radio", { name: "Dracula" }).click()
+  await expect(terminal).toHaveCSS("background-color", "rgb(40, 42, 54)")
+  await dialog.getByText("Copier le texte dès").click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/reglages.png" })
+
+  // Le raccourci pris est refusé, le suivant remplace l'ancien.
+  await dialog.getByRole("button", { name: /^Nouvelle session/ }).click()
+  await page.keyboard.press("Control+k")
+  await expect(dialog.getByText(/^Ctrl\+K sert déjà/)).toBeVisible()
+  await page.screenshot({ path: "test-results/reglages-raccourcis.png" })
+  await page.keyboard.press("Control+Shift+N")
+  await expect(
+    dialog.getByRole("button", { name: "Nouvelle session : Ctrl+Maj+N" }),
+  ).toBeVisible()
+  // Échap garde les touches, sans fermer les réglages.
+  await dialog.getByRole("button", { name: /^Barre latérale/ }).click()
+  await page.keyboard.press("Escape")
+  await expect(
+    dialog.getByRole("button", { name: "Barre latérale : Ctrl+Maj+B" }),
+  ).toBeVisible()
+  await dialog.getByRole("button", { name: "Terminé" }).click()
+  await expect(dialog).toBeHidden()
+
+  await select(page, 0, 0, 5)
+  await page.waitForTimeout(100)
+  expect(await page.evaluate(() => window.clipboard)).toBe("")
+  await page.keyboard.press("Control+Shift+N")
+  await expect(page.getByLabel("Serveur")).toBeVisible()
+
+  await page.reload()
+  await page.keyboard.press("Control+,")
+  await expect(dialog.getByRole("radio", { name: "Dracula" })).toBeChecked()
+  await dialog.getByRole("button", { name: "Tout rétablir" }).click()
+  await expect(dialog.getByRole("radio", { name: "JackIn" })).toBeChecked()
+})
+
 test("un collage de plusieurs lignes demande confirmation", async ({
   page,
 }) => {

@@ -8,6 +8,7 @@ import {
   PencilIcon,
   PlusIcon,
   SearchIcon,
+  SettingsIcon,
   XIcon,
 } from "lucide-react"
 import {
@@ -48,7 +49,7 @@ import {
   folderKey,
   isFolder,
 } from "@/lib/sessions"
-import { SHORTCUTS } from "@/lib/shortcuts"
+import type { Shortcuts } from "@/lib/shortcuts"
 import { useStored } from "@/lib/use-stored"
 
 type Actions = {
@@ -76,6 +77,8 @@ type Props = Actions & {
   onImportSsh: () => void
   onKeys: () => void
   onBackups: () => void
+  onSettings: () => void
+  shortcuts: Shortcuts
   showsKeys: boolean
 }
 
@@ -117,7 +120,7 @@ export function Sidebar(props: Props) {
           aria-label="Nouvelle session"
           onClick={() => props.onNew([])}
           size="icon"
-          title={`Nouvelle session (${SHORTCUTS.new})`}
+          title={`Nouvelle session (${props.shortcuts.new})`}
           variant="outline"
         >
           <PlusIcon />
@@ -243,6 +246,10 @@ export function Sidebar(props: Props) {
             <MenuItem onClick={props.onBackups}>
               <DatabaseBackupIcon />
               Sauvegardes des connexions
+            </MenuItem>
+            <MenuItem onClick={props.onSettings}>
+              <SettingsIcon />
+              Réglages
             </MenuItem>
           </MenuPopup>
         </Menu>

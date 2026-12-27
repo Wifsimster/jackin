@@ -3,7 +3,7 @@ import { SearchAddon } from "@xterm/addon-search"
 import { Unicode11Addon } from "@xterm/addon-unicode11"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { WebglAddon } from "@xterm/addon-webgl"
-import { type ITheme, Terminal } from "@xterm/xterm"
+import { Terminal } from "@xterm/xterm"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { MonitorBar, type MonitorSettings } from "@/components/monitor-bar"
 import { PasteDialog } from "@/components/prompts"
@@ -20,38 +20,10 @@ import {
 import { hasFastWebgl } from "@/lib/gpu"
 import { remember } from "@/lib/monitor"
 import { cleanPaste, isMultiline } from "@/lib/paste"
+import { type Settings, terminalOptions } from "@/lib/settings"
 import { prepareNewShell } from "@/lib/terminal-reset"
 import { readBuffer } from "@/lib/terminal-text"
 import { countDisplayed } from "@/lib/throughput"
-
-const FONT = '"JetBrains Mono Variable"'
-
-const theme: ITheme = {
-  background: "#0a0d0b",
-  foreground: "#f5f5f5",
-  cursor: "#3dfc8a",
-  cursorAccent: "#0a0d0b",
-  selectionBackground: "#3dfc8a40",
-  scrollbarSliderBackground: "#f5f5f533",
-  scrollbarSliderHoverBackground: "#f5f5f559",
-  scrollbarSliderActiveBackground: "#f5f5f573",
-  black: "#1b211d",
-  red: "#f4615c",
-  green: "#3dd977",
-  yellow: "#f5b13d",
-  blue: "#5a9cf0",
-  magenta: "#cf8dfb",
-  cyan: "#5fd9e6",
-  white: "#d5ddd8",
-  brightBlack: "#8f9791",
-  brightRed: "#ff8f8f",
-  brightGreen: "#3dfc8a",
-  brightYellow: "#ffd97a",
-  brightBlue: "#6fb1ff",
-  brightMagenta: "#deb0ff",
-  brightCyan: "#8ce8f2",
-  brightWhite: "#ffffff",
-}
 
 type Props = {
   saved: SavedSession
@@ -61,6 +33,7 @@ type Props = {
   active: boolean
   /** Une nouvelle valeur rend le clavier au terminal affiché, même s'il l'était déjà. */
   focusKey: unknown
+  settings: Settings
   monitor: MonitorSettings
   onMonitor: (settings: MonitorSettings) => void
   onEvent: (event: SessionEvent) => void
@@ -71,11 +44,15 @@ type Props = {
   onReadable: (read: (() => string) | null) => void
 }
 
+const loadFont = (family: string) =>
+  document.fonts.load(`14px ${family}`).catch(() => {})
+
 export function TerminalView({
   saved,
   attempt,
   active,
   focusKey,
+  settings,
   monitor,
   onMonitor,
   onEvent,
@@ -109,6 +86,11 @@ export function TerminalView({
   })
   const notify = useEffectEvent(onNotice)
   const readable = useEffectEvent(onReadable)
+  const options = terminalOptions(settings)
+  /** Ne change que si l'apparence change. */
+  const look = JSON.stringify(options)
+  const readOptions = useEffectEvent(() => options)
+  const copiesSelection = useEffectEvent(() => settings.copyOnSelect)
   const begin = useEffectEvent(
     (
       opening: Session,
@@ -138,7 +120,7 @@ export function TerminalView({
 
     const setup = async () => {
       // Sans la police, WebGL mesurerait les cellules avec celle de secours.
-      await document.fonts.load(`14px ${FONT}`).catch(() => {})
+      await loadFont(readOptions().fontFamily)
       if (abort.signal.aborted) return
 
       const openLink = (event: MouseEvent, url: string) => {
@@ -155,12 +137,8 @@ export function TerminalView({
 
       const term = new Terminal({
         allowProposedApi: true,
-        cursorBlink: true,
-        fontFamily: `${FONT}, Consolas, monospace`,
-        fontSize: 14,
+        ...readOptions(),
         lineHeight: 1.15,
-        scrollback: 10_000,
-        theme,
         linkHandler: { activate: openLink, hover, leave },
       })
       const fit = new FitAddon()
@@ -227,6 +205,7 @@ export function TerminalView({
         (event) => {
           if (event.button !== 0 || !selecting) return
           selecting = false
+          if (!copiesSelection()) return
           const text = term.getSelection()
           // La sélection reste affichée : elle montre ce qui vient d'être copié.
           if (text.trim())
@@ -315,6 +294,23 @@ export function TerminalView({
     if (ready) focus()
   }, [ready, focusKey])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `look` dit quand relire les réglages
+  useEffect(() => {
+    const term = terminal.current
+    if (!ready || !term) return
+    let abandoned = false
+    const applied = readOptions()
+    void loadFont(applied.fontFamily).then(() => {
+      if (abandoned) return
+      term.options = applied
+      // Masqué, il s'ajuste en revenant à l'écran.
+      if (container.current?.clientWidth) fitted.current?.fit()
+    })
+    return () => {
+      abandoned = true
+    }
+  }, [ready, look])
+
   const measured = active && ready && monitor.enabled
   useEffect(() => {
     // Fenêtre réduite : inutile de mesurer.
@@ -330,6 +326,7 @@ export function TerminalView({
         <div
           className="absolute inset-0 pt-2 pl-3"
           data-testid={active ? "terminal" : undefined}
+          style={{ background: options.theme.background }}
         >
           <div className="size-full" ref={container} />
         </div>
