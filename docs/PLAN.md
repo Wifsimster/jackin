@@ -42,7 +42,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Langue | Français et anglais |
 
 ## Terminal : souris et presse-papiers
-Tout est modifiable dans les réglages.
+La copie à la sélection se coupe dans les réglages.
 
 | Geste | Effet |
 |---|---|
@@ -59,7 +59,7 @@ Tout est modifiable dans les réglages.
 - OSC 52 : écriture du presse-papiers autorisée, lecture refusée.
 
 ## Raccourcis
-Affichés dans la palette, à côté de chaque action. Modifiables à l'étape 6.
+Affichés dans la palette, à côté de chaque action. Modifiables dans les réglages, sauf Ctrl et un chiffre. Un raccourci commence par Ctrl, sans Alt, et ne prend ni les touches d'un autre ni celles qui copient et collent.
 
 | Touches | Effet |
 |---|---|
@@ -70,6 +70,7 @@ Affichés dans la palette, à côté de chaque action. Modifiables à l'étape 6
 | Ctrl+Maj+W | Ferme la session affichée |
 | Ctrl+Maj+B | Affiche ou masque la barre latérale |
 | Ctrl+Maj+F | Cherche dans le terminal : Entrée remonte, Maj+Entrée redescend |
+| Ctrl+, | Ouvre les réglages |
 
 - Un raccourci n'est jamais envoyé au serveur. Conséquence : Ctrl+K n'efface plus la fin de la ligne dans le shell, et Ctrl+3 à Ctrl+8 n'envoient plus de caractères de contrôle.
 - Les chiffres suivent la position de la touche : sans Maj, même sur un clavier français.

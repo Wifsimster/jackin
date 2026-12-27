@@ -1,15 +1,21 @@
 import { expect, test } from "vitest"
-import { numberShortcut, readShortcut } from "./shortcuts"
+import {
+  numberShortcut,
+  readShortcut,
+  refuseShortcut,
+  SHORTCUTS,
+} from "./shortcuts"
 
+const event = (keys: string, key: string, code = "") => ({
+  key,
+  code,
+  ctrlKey: keys.includes("ctrl"),
+  shiftKey: keys.includes("maj"),
+  altKey: keys.includes("alt"),
+  metaKey: false,
+})
 const press = (keys: string, key: string, code = "") =>
-  readShortcut({
-    key,
-    code,
-    ctrlKey: keys.includes("ctrl"),
-    shiftKey: keys.includes("maj"),
-    altKey: keys.includes("alt"),
-    metaKey: false,
-  })
+  readShortcut(event(keys, key, code), SHORTCUTS)
 
 test("chaque raccourci répond à ses touches, et à elles seules", () => {
   expect(press("ctrl", "k", "KeyK")).toBe("palette")
@@ -20,6 +26,23 @@ test("chaque raccourci répond à ses touches, et à elles seules", () => {
   expect(press("ctrl maj", "T", "KeyT")).toBe("new")
   expect(press("ctrl maj", "W", "KeyW")).toBe("close")
   expect(press("ctrl maj", "B", "KeyB")).toBe("sidebar")
+})
+
+test("un raccourci se change, sauf pour des touches déjà prises", () => {
+  const changed = { ...SHORTCUTS, new: "Ctrl+N" }
+  expect(readShortcut(event("ctrl", "n"), changed)).toBe("new")
+  expect(readShortcut(event("ctrl maj", "T"), changed)).toBeNull()
+
+  const refuse = (keys: string, key: string, code = "") =>
+    refuseShortcut(event(keys, key, code), "new", SHORTCUTS)
+  expect(refuse("ctrl", "n")).toBeNull()
+  // Garder les siennes.
+  expect(refuse("ctrl maj", "T")).toBeNull()
+  expect(refuse("ctrl", "k")).toMatch(/sert déjà/)
+  expect(refuse("ctrl", "c")).toMatch(/copier/)
+  expect(refuse("ctrl", "&", "Digit1")).toMatch(/chiffre/)
+  expect(refuse("", "n")).toMatch(/Ctrl/)
+  expect(refuse("ctrl alt", "n")).toMatch(/Ctrl/)
 })
 
 test("les touches du shell restent au shell", () => {

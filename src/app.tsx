@@ -13,6 +13,7 @@ import {
   RotateCwIcon,
   SaveIcon,
   SearchIcon,
+  SettingsIcon,
   TextSearchIcon,
   UnplugIcon,
 } from "lucide-react"
@@ -30,6 +31,7 @@ import {
   type Question,
 } from "@/components/prompts"
 import { SessionForm } from "@/components/session-form"
+import { SettingsDialog } from "@/components/settings-dialog"
 import { Sidebar } from "@/components/sidebar"
 import { newTab, StatusDot, type Tab } from "@/components/status"
 import { TerminalView } from "@/components/terminal-view"
@@ -71,7 +73,8 @@ import {
   sortFolders,
   toItem,
 } from "@/lib/sessions"
-import { SHORTCUTS, type Shortcut, useShortcuts } from "@/lib/shortcuts"
+import { useSettings } from "@/lib/settings"
+import { type Shortcut, useShortcuts } from "@/lib/shortcuts"
 import { outputName } from "@/lib/terminal-text"
 import { useStored } from "@/lib/use-stored"
 
@@ -100,6 +103,9 @@ export function App() {
   /** Pourquoi les sessions sont illisibles. */
   const [problem, setProblem] = useState<string | null>(null)
   const [backups, setBackups] = useState(false)
+  const [settings, changeSettings, resetSettings] = useSettings()
+  const keys = settings.shortcuts
+  const [setup, setSetup] = useState(false)
   const [about, setAbout] = useState(false)
   const [palette, setPalette] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
@@ -143,6 +149,7 @@ export function App() {
   const restoreTabs = ({ sessions }: Library) => {
     if (restored.current) return
     restored.current = true
+    if (!settings.restoreTabs) return
     const saved = remembered.flatMap(
       (id) => sessions.find((session) => session.id === id) ?? [],
     )
@@ -390,7 +397,13 @@ export function App() {
         if (event.lost)
           return setTabs((all) =>
             all.map((tab) =>
-              tab.id === id ? { ...tab, ...afterLoss(tab, Date.now()) } : tab,
+              tab.id === id
+                ? {
+                    ...tab,
+                    ...afterLoss(tab, Date.now()),
+                    ...(!settings.reconnect && { retryAt: null }),
+                  }
+                : tab,
             ),
           )
         return patch(id, {
@@ -446,6 +459,7 @@ export function App() {
     close: () => active && close(active.id),
     sidebar: () => setSidebar(!sidebar),
     search: () => active && setSearching(active.id),
+    settings: () => setSetup(true),
   }
   const saveOutput = async (tab: Tab) => {
     const text = readers.current.get(tab.id)?.()
@@ -457,6 +471,7 @@ export function App() {
     if (path) setNotice(`Affichage enregistré dans ${path}`)
   }
   useShortcuts(
+    keys,
     // `data-open` : un dialogue qui finit de se fermer a déjà rendu le clavier.
     () =>
       palette ||
@@ -472,25 +487,25 @@ export function App() {
     {
       name: "Nouvelle session",
       Icon: PlusIcon,
-      shortcut: SHORTCUTS.new,
+      shortcut: keys.new,
       run: shortcuts.new,
     },
     tabs.length > 1 && {
       name: "Session suivante",
       Icon: ArrowDownIcon,
-      shortcut: SHORTCUTS.next,
+      shortcut: keys.next,
       run: shortcuts.next,
     },
     tabs.length > 1 && {
       name: "Session précédente",
       Icon: ArrowUpIcon,
-      shortcut: SHORTCUTS.previous,
+      shortcut: keys.previous,
       run: shortcuts.previous,
     },
     active?.opened && {
       name: "Rechercher dans le terminal",
       Icon: TextSearchIcon,
-      shortcut: SHORTCUTS.search,
+      shortcut: keys.search,
       run: shortcuts.search,
     },
     active?.opened && {
@@ -506,7 +521,7 @@ export function App() {
     active && {
       name: `${active.status === "connected" ? "Déconnecter" : "Fermer"} ${displayName(active.session)}`,
       Icon: UnplugIcon,
-      shortcut: SHORTCUTS.close,
+      shortcut: keys.close,
       run: shortcuts.close,
     },
     {
@@ -533,13 +548,19 @@ export function App() {
     {
       name: `${sidebar ? "Masquer" : "Afficher"} la barre latérale`,
       Icon: PanelLeftIcon,
-      shortcut: SHORTCUTS.sidebar,
+      shortcut: keys.sidebar,
       run: shortcuts.sidebar,
     },
     {
       name: `${monitor.enabled ? "Masquer" : "Afficher"} le moniteur`,
       Icon: ActivityIcon,
       run: toggleMonitor,
+    },
+    {
+      name: "Réglages",
+      Icon: SettingsIcon,
+      shortcut: keys.settings,
+      run: shortcuts.settings,
     },
     {
       name: "À propos et mesures",
@@ -579,6 +600,8 @@ export function App() {
             onOpen={open}
             onOpenAgain={openNew}
             onSelect={showTab}
+            onSettings={shortcuts.settings}
+            shortcuts={keys}
             showsKeys={view.kind === "keys"}
             tabs={tabs}
           />
@@ -621,6 +644,7 @@ export function App() {
                   onSearchEnd={() => setSearching(null)}
                   saved={tab.session}
                   searching={searching === tab.id}
+                  settings={settings}
                 />
               ),
           )}
@@ -648,7 +672,7 @@ export function App() {
           aria-pressed={sidebar}
           onClick={shortcuts.sidebar}
           size="icon-xs"
-          title={`Barre latérale (${SHORTCUTS.sidebar})`}
+          title={`Barre latérale (${keys.sidebar})`}
           variant="ghost"
         >
           <PanelLeftIcon />
@@ -674,7 +698,7 @@ export function App() {
           variant="ghost"
         >
           <SearchIcon />
-          {SHORTCUTS.palette}
+          {keys.palette}
         </Button>
         {active && (
           <>
@@ -726,7 +750,7 @@ export function App() {
           <Button
             onClick={shortcuts.close}
             size="xs"
-            title={SHORTCUTS.close}
+            title={keys.close}
             variant="ghost"
           >
             <UnplugIcon />
@@ -776,6 +800,14 @@ export function App() {
             if (view.kind === "form" && view.session.id) showForm(emptySession)
           }}
           problem={problem}
+        />
+      )}
+      {setup && (
+        <SettingsDialog
+          onChange={changeSettings}
+          onClose={() => setSetup(false)}
+          onReset={resetSettings}
+          settings={settings}
         />
       )}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
