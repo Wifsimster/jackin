@@ -31,7 +31,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 
 | Donnée | Emplacement |
 |---|---|
-| Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak` |
+| Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak`, copies datées dans `sauvegardes` |
 | Clés | `%USERPROFILE%\.ssh`, au format OpenSSH |
 | Mots de passe et passphrases retenus | Gestionnaire d'identification Windows, service « JackIn » |
 

@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 // Le presse-papiers passe par Rust : WebView2 demanderait une autorisation à chaque lecture.
 #[tauri::command]
@@ -34,10 +34,21 @@ pub async fn pick_key(app: AppHandle) -> Option<String> {
 }
 
 pub async fn pick(dialog: FileDialogBuilder<Wry>) -> Option<String> {
+    chosen(|answer| dialog.pick_file(answer)).await
+}
+
+/// Un fichier à écrire. Windows demande lui-même s'il faut en remplacer un.
+pub async fn pick_new(dialog: FileDialogBuilder<Wry>) -> Option<String> {
+    chosen(|answer| dialog.save_file(answer)).await
+}
+
+type Answer = Box<dyn FnOnce(Option<FilePath>) + Send>;
+
+async fn chosen(ask: impl FnOnce(Answer)) -> Option<String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
-    dialog.pick_file(move |file| {
+    ask(Box::new(move |file| {
         let _ = sender.send(file);
-    });
+    }));
     let path = receiver.await.ok()??.into_path().ok()?;
     Some(path.display().to_string())
 }

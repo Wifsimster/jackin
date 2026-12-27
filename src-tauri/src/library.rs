@@ -3,31 +3,44 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use jackin_core::Secret;
-use jackin_store::{Auth, Folder, Item, SavedSession, Store, parse_mobaxterm};
+use jackin_store::{Auth, Backup, Folder, Item, SavedSession, Store, parse_mobaxterm};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{sessions::lock, system::pick, vault};
+use crate::{
+    sessions::lock,
+    system::{pick, pick_new},
+    vault,
+};
 
 /// En erreur si le fichier n'a pas pu être lu : rien n'est alors écrit par-dessus.
-pub struct Library(Mutex<Result<Store, String>>);
+pub struct Library {
+    store: Mutex<Result<Store, String>>,
+    path: Result<PathBuf, String>,
+}
 
 impl Library {
     pub fn open(app: &AppHandle) -> Self {
-        let store = app
+        let path = app
             .path()
             .app_config_dir()
-            .map_err(|e| e.to_string())
-            .and_then(|dir| Store::open(dir.join("sessions.toml")).map_err(|e| e.to_string()));
-        Self(Mutex::new(store))
+            .map(|dir| dir.join("sessions.toml"))
+            .map_err(|e| e.to_string());
+        let store = path
+            .clone()
+            .and_then(|path| Store::open(path).map_err(|e| e.to_string()));
+        Self {
+            store: Mutex::new(store),
+            path,
+        }
     }
 
     fn with<T>(
         &self,
         action: impl FnOnce(&mut Store) -> Result<T, jackin_store::Error>,
     ) -> Result<T, String> {
-        match &mut *lock(&self.0) {
+        match &mut *lock(&self.store) {
             Ok(store) => action(store).map_err(|e| e.to_string()),
             Err(message) => Err(message.clone()),
         }
@@ -150,6 +163,67 @@ fn secrets(session: &SavedSession) -> impl Iterator<Item = Secret> {
             };
             [Some(password), passphrase].into_iter().flatten()
         })
+}
+
+/// Possible même quand les sessions sont illisibles : c'est là qu'on en a besoin.
+#[tauri::command]
+pub fn list_backups(library: State<'_, Library>) -> Result<Vec<Backup>, String> {
+    let path = library.path.as_ref()?;
+    Store::backups(path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn restore_backup(library: State<'_, Library>, id: String) -> Result<(), String> {
+    let mut store = lock(&library.store);
+    match &mut *store {
+        Ok(store) => store.restore(&id).map_err(|e| e.to_string())?,
+        Err(_) => {
+            let path = library.path.clone()?;
+            *store = Ok(Store::recover(path, &id).map_err(|e| e.to_string())?);
+        }
+    }
+    tracing::info!(id, "sauvegarde restaurée");
+    Ok(())
+}
+
+/// Retourne le fichier écrit, `None` si l'utilisateur renonce.
+#[tauri::command]
+pub async fn export_library(
+    app: AppHandle,
+    library: State<'_, Library>,
+) -> Result<Option<String>, String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Exporter les connexions")
+        .set_file_name("connexions-jackin.toml")
+        .add_filter("Connexions JackIn", &["toml"]);
+    let Some(path) = pick_new(dialog).await else {
+        return Ok(None);
+    };
+    library.with(|store| store.export(path.as_ref()))?;
+    Ok(Some(path))
+}
+
+#[tauri::command]
+pub async fn import_backup(
+    app: AppHandle,
+    library: State<'_, Library>,
+) -> Result<Option<ImportReport>, String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Choisir un export de JackIn")
+        .add_filter("Connexions JackIn", &["toml"]);
+    let Some(path) = pick(dialog).await else {
+        return Ok(None);
+    };
+    let (added, found) = library.with(|store| store.import_file(path.as_ref()))?;
+    Ok(Some(ImportReport {
+        added,
+        known: found - added,
+        skipped: BTreeMap::new(),
+    }))
 }
 
 #[tauri::command]

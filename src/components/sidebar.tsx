@@ -1,5 +1,6 @@
 import {
   ChevronRightIcon,
+  DatabaseBackupIcon,
   EllipsisIcon,
   FolderPlusIcon,
   ImportIcon,
@@ -73,6 +74,7 @@ type Props = Actions & {
   onClose: (tab: number) => void
   onImport: () => void
   onKeys: () => void
+  onBackups: () => void
   showsKeys: boolean
 }
 
@@ -221,6 +223,10 @@ export function Sidebar(props: Props) {
             <MenuItem onClick={props.onImport}>
               <ImportIcon />
               Importer depuis MobaXterm
+            </MenuItem>
+            <MenuItem onClick={props.onBackups}>
+              <DatabaseBackupIcon />
+              Sauvegardes des connexions
             </MenuItem>
           </MenuPopup>
         </Menu>

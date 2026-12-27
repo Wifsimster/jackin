@@ -87,6 +87,14 @@ export type ImportReport = {
   skipped: Record<string, number>
 }
 
+export type Backup = {
+  id: string
+  /** En millisecondes. */
+  at: number
+  reason: "daily" | "precaution"
+  sessions: number
+}
+
 export type KeyInfo = {
   path: string
   name: string
@@ -233,6 +241,12 @@ export const moveItem = (item: Item, folder: string[], order: Item[]) =>
 /** Avec `keepContent`, le contenu remonte d'un niveau. */
 export const deleteFolder = (path: string[], keepContent: boolean) =>
   invoke("delete_folder", { path, keepContent })
+export const listBackups = () => invoke<Backup[]>("list_backups")
+/** Remplace toutes les sessions et tous les dossiers. */
+export const restoreBackup = (id: string) => invoke("restore_backup", { id })
+/** `null` si l'utilisateur renonce à choisir un fichier. */
+export const exportLibrary = () => invoke<string | null>("export_library")
+export const importBackup = () => invoke<ImportReport | null>("import_backup")
 export const pickImport = () => invoke<string | null>("pick_import")
 export const importSessions = (path: string) =>
   invoke<ImportReport>("import_sessions", { path })

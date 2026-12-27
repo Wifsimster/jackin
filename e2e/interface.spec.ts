@@ -22,6 +22,8 @@ declare global {
     keys: Record<string, unknown>[]
     agent: string[] | null
     finish: (error?: string) => void
+    /** Pourquoi les sessions sont illisibles. */
+    broken?: string
     /** Réponse de `open_link` si le tunnel échoue. */
     refusal?: string
   }
@@ -102,7 +104,44 @@ async function fakeBackend(page: Page) {
           return args.handler
         case "plugin:window|is_maximized":
           return window.maximized
+        case "list_backups":
+          return [
+            {
+              id: "b2",
+              at: Date.UTC(2026, 11, 26, 9, 5),
+              reason: "precaution",
+              sessions: 1,
+            },
+            {
+              id: "b1",
+              at: Date.UTC(2026, 11, 25, 8),
+              reason: "daily",
+              sessions: 12,
+            },
+          ]
+        case "restore_backup":
+          window.broken = undefined
+          window.folders = []
+          window.saved = [
+            {
+              id: "r1",
+              name: "retrouvée",
+              icon: "",
+              folder: ["Prod"],
+              host: "10.0.0.9",
+              port: 22,
+              user: "bob",
+              auth: { kind: "agent" },
+              jumps: [],
+            } as (typeof window.saved)[number],
+          ]
+          return null
+        case "export_library":
+          return "D:\\connexions-jackin.toml"
+        case "import_backup":
+          return { added: 0, known: 3, skipped: {} }
         case "read_library":
+          if (window.broken) throw window.broken
           complete()
           return structuredClone({
             folders: window.folders,
@@ -669,6 +708,58 @@ const shown = (page: Page) =>
     .locator("[aria-current]")
 const terminalInput = (page: Page) =>
   page.getByTestId("terminal").locator(".xterm-helper-textarea")
+
+test("les connexions se sauvegardent et se restaurent", async ({ page }) => {
+  await fakeBackend(page)
+  const footer = page.getByRole("contentinfo")
+  const open = async () => {
+    await page.getByRole("button", { name: "Autres actions" }).click()
+    await page.getByRole("menuitem", { name: /Sauvegardes/ }).click()
+  }
+  const dialog = page.getByRole("dialog")
+  await open()
+  await dialog.getByRole("button", { name: /Exporter/ }).click()
+  await expect(footer.getByText(/exportées dans D:/)).toBeVisible()
+  await open()
+  await dialog.getByRole("button", { name: /Importer/ }).click()
+  await expect(
+    footer.getByText("0 session importée · 3 déjà présentes"),
+  ).toBeVisible()
+
+  await open()
+  const copy = dialog.getByRole("listitem").filter({ hasText: "12 sessions" })
+  await expect(copy).toContainText("vendredi 25 décembre 2026")
+  // Tout remplacer demande un second clic.
+  await copy.getByRole("button", { name: "Restaurer" }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/sauvegardes.png" })
+  await copy.getByRole("button", { name: "Tout remplacer" }).click()
+  await expect(dialog).toBeHidden()
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  await saved.getByRole("button", { name: "Prod", exact: true }).click()
+  await expect(saved.getByText("retrouvée")).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => window.calls.find((c) => c.command === "restore_backup")?.args,
+    ),
+  ).toEqual({ id: "b1" })
+})
+
+test("des sessions illisibles proposent une sauvegarde", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.broken = "sessions.toml est illisible"
+  })
+  await fakeBackend(page)
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toContainText("est illisible")
+  await expect(dialog.getByRole("button", { name: /Exporter/ })).toBeDisabled()
+  await dialog.getByRole("button", { name: "Restaurer" }).first().click()
+  await dialog.getByRole("button", { name: "Tout remplacer" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(
+    page.getByRole("button", { name: "Prod", exact: true }),
+  ).toBeVisible()
+})
 
 test("Ctrl+K ouvre une session ou lance une action sans la souris", async ({
   page,
