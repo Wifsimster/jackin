@@ -67,6 +67,7 @@ fn main() {
             library::pick_import,
             library::import_sessions,
             sessions::start_session,
+            sessions::test_session,
             sessions::answer_prompt,
             sessions::resize,
             sessions::acknowledge,

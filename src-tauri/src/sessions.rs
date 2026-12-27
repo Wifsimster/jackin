@@ -22,7 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
-use crate::vault;
+use crate::{keys::ssh_folder, vault};
 
 #[derive(Default)]
 pub struct Sessions {
@@ -197,17 +197,7 @@ pub fn start_session(
     output: Channel<InvokeResponseBody>,
     events: Channel<Event>,
 ) -> Result<(), String> {
-    let known_hosts = app
-        .path()
-        .home_dir()
-        .map_err(|e| e.to_string())?
-        .join(".ssh")
-        .join("known_hosts");
-    let options = SessionOptions {
-        jumps: session.jumps.into_iter().map(hop).collect(),
-        target: hop(session.target),
-        known_hosts,
-    };
+    let options = options(&app, session)?;
     let (input, commands) = mpsc::unbounded_channel();
     let credits = Arc::new(Credits::default());
     let (monitor, visible) = watch::channel(false);
@@ -267,7 +257,40 @@ pub fn start_session(
     Ok(())
 }
 
-pub fn hop(saved: jackin_store::Hop) -> Hop {
+/// Se connecte puis raccroche, sans enregistrer la session ni ouvrir de terminal.
+#[tauri::command]
+pub async fn test_session(
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+    session: SavedSession,
+    events: Channel<Event>,
+) -> Result<(), String> {
+    let options = options(&app, session)?;
+    let Hop {
+        user, host, port, ..
+    } = &options.target;
+    let server = format!("{user}@{host}:{port}");
+    tracing::info!(server, bastions = options.jumps.len(), "test demandé");
+    let session = Session::connect(options, Arc::new(sessions.prompter(events)))
+        .await
+        .map_err(|error| {
+            tracing::warn!(server, "échec du test : {error}");
+            error.to_string()
+        })?;
+    session.disconnect().await;
+    tracing::info!(server, "test réussi");
+    Ok(())
+}
+
+pub fn options(app: &AppHandle, saved: SavedSession) -> Result<SessionOptions, String> {
+    Ok(SessionOptions {
+        jumps: saved.jumps.into_iter().map(hop).collect(),
+        target: hop(saved.target),
+        known_hosts: ssh_folder(app)?.join("known_hosts"),
+    })
+}
+
+fn hop(saved: jackin_store::Hop) -> Hop {
     Hop {
         host: saved.host,
         port: saved.port,

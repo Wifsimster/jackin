@@ -85,8 +85,18 @@ try {
   assert.match(await key.inputValue(), /id_ed25519$/)
   await page.getByLabel("Nom").fill("ce PC")
   await shot("1-formulaire")
-  await page.getByRole("button", { name: "Se connecter" }).click()
+  // Le test ne retient que l'empreinte : la passphrase sera redemandée.
+  await page.getByRole("button", { name: "Tester" }).click()
   await page.getByRole("button", { name: "Faire confiance" }).click()
+  await page.getByLabel(/Passphrase/).fill("sesame")
+  await page.getByRole("button", { name: "Valider" }).click()
+  await page.getByText("Connexion réussie").waitFor()
+  await shot("1-test")
+  const { sessions } = await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke("read_library"),
+  )
+  assert.deepEqual(sessions, [], "le test a enregistré la session")
+  await page.getByRole("button", { name: "Se connecter" }).click()
   await page.getByLabel(/Passphrase/).fill("sesame")
   await page.getByRole("checkbox", { name: "Retenir" }).click()
   await page.getByRole("button", { name: "Valider" }).click()
