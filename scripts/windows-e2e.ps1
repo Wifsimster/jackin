@@ -75,6 +75,8 @@ function Test-Opens([string]$Path) {
 Test-Opens (Get-ChildItem installeur/*-portable.exe).FullName
 
 Start-Process "$env:LOCALAPPDATA\JackIn\uninstall.exe" -ArgumentList "/S" -Wait
+# Désinstallé, NSIS laisse le nom de son dossier, que le MSI reprendrait : on veut un PC neuf.
+Remove-Item "HKCU:\Software\jackin\JackIn" -Recurse -ErrorAction SilentlyContinue
 $msi = (Get-ChildItem installeur/*.msi).FullName
 $install = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/norestart" -Wait -PassThru
 if ($install.ExitCode -ne 0) { throw "Installation du MSI impossible, code : $($install.ExitCode)" }

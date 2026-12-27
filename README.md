@@ -133,7 +133,7 @@ La première fois, JackIn vous demande votre accord. Ensuite, il ne vous dérang
    | Fichier | Pour qui |
    |---|---|
    | `…-setup.exe` | La plupart des gens : s'installe sans droits d'administrateur |
-   | `….msi` | Un parc d'entreprise : s'installe pour tous les utilisateurs du PC, avec des droits d'administrateur |
+   | `….msi` | Un parc d'entreprise : s'installe pour tous les utilisateurs du PC, avec des droits d'administrateur. Si l'autre installeur a déjà servi sur ce compte, il propose le même dossier : choisissez `C:\Program Files\JackIn` |
    | `…-portable.exe` | Rien à installer : le fichier se lance directement. Il demande WebView2, déjà présent sur Windows 11, et garde ses connexions sur le PC, pas à côté de lui |
 
 2. **Installez** JackIn. Windows peut afficher un avertissement, car l'installeur ne porte pas de certificat d'éditeur.
