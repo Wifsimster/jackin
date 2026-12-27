@@ -40,7 +40,7 @@ export default {
     [
       "@semantic-release/github",
       {
-        assets: "installeur/*.exe",
+        assets: ["installeur/*.exe", "installeur/*.msi"],
         releaseNameTemplate: "JackIn <%= nextRelease.version %>",
         successCommentCondition: false,
         failCommentCondition: false,

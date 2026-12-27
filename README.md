@@ -128,11 +128,18 @@ La première fois, JackIn vous demande votre accord. Ensuite, il ne vous dérang
 
 ## Démarrer
 
-1. **Téléchargez** l'installeur depuis la [page des versions](https://github.com/DamienBattistella/jackin-releases/releases/latest). Il faut Windows 10 ou 11, en 64 bits.
+1. **Téléchargez** JackIn depuis la [page des versions](https://github.com/DamienBattistella/jackin-releases/releases/latest). Il faut Windows 10 ou 11, en 64 bits.
+
+   | Fichier | Pour qui |
+   |---|---|
+   | `…-setup.exe` | La plupart des gens : s'installe sans droits d'administrateur |
+   | `….msi` | Un parc d'entreprise : s'installe pour tous les utilisateurs du PC, avec des droits d'administrateur. Si l'autre installeur a déjà servi sur ce compte, il propose le même dossier : choisissez `C:\Program Files\JackIn` |
+   | `…-portable.exe` | Rien à installer : le fichier se lance directement. Il demande WebView2, déjà présent sur Windows 11, et garde ses connexions sur le PC, pas à côté de lui |
+
 2. **Installez** JackIn. Windows peut afficher un avertissement, car l'installeur ne porte pas de certificat d'éditeur.
 3. **Ajoutez** un premier serveur, ou importez ceux de MobaXterm.
 
-Les nouvelles versions se téléchargent toutes seules. Elles s'installent uniquement quand vous le décidez, et JackIn vous prévient si des connexions sont ouvertes.
+Les nouvelles versions se téléchargent toutes seules, sauf pour la version portable, qui vous envoie sur la page de téléchargement. Elles s'installent uniquement quand vous le décidez, et JackIn vous prévient si des connexions sont ouvertes.
 
 ## Où en est le produit
 

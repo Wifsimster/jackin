@@ -94,6 +94,7 @@ fn main() {
             system::save_text,
             updates::check_update,
             updates::install_update,
+            updates::is_portable,
             window_buttons::press_window_button,
             window_buttons::place_window_buttons,
         ])

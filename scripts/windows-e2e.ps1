@@ -57,3 +57,27 @@ try {
   # Le scénario relance JackIn : ce n'est plus forcément celui d'ici.
   Stop-Process -Name jackin -Force -ErrorAction SilentlyContinue
 }
+
+# Les deux autres formes livrées s'ouvrent. À la fin : lancées avant, elles fausseraient le temps de
+# démarrage mesuré par le scénario.
+function Test-Opens([string]$Path) {
+  $started = Start-Process $Path -PassThru
+  for ($i = 0; $i -lt 60 -and -not $started.MainWindowHandle; $i++) {
+    if ($started.HasExited) { throw "$Path s'est arrêté, code : $($started.ExitCode)" }
+    Start-Sleep -Milliseconds 500
+    $started.Refresh()
+  }
+  if (-not $started.MainWindowHandle) { throw "$Path n'a pas ouvert de fenêtre" }
+  Stop-Process $started -Force
+  $started.WaitForExit()
+  "$(Split-Path -Leaf $Path) s'ouvre"
+}
+Test-Opens (Get-ChildItem installeur/*-portable.exe).FullName
+
+Start-Process "$env:LOCALAPPDATA\JackIn\uninstall.exe" -ArgumentList "/S" -Wait
+# Désinstallé, NSIS laisse le nom de son dossier, que le MSI reprendrait : on veut un PC neuf.
+Remove-Item "HKCU:\Software\jackin\JackIn" -Recurse -ErrorAction SilentlyContinue
+$msi = (Get-ChildItem installeur/*.msi).FullName
+$install = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/norestart" -Wait -PassThru
+if ($install.ExitCode -ne 0) { throw "Installation du MSI impossible, code : $($install.ExitCode)" }
+Test-Opens "$env:ProgramFiles\JackIn\jackin.exe"

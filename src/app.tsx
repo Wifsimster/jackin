@@ -53,6 +53,7 @@ import {
   importSessions,
   importSshConfig,
   installUpdate,
+  isPortable,
   type Library,
   moveItem,
   onUpdateReady,
@@ -119,6 +120,7 @@ export function App() {
   const [about, setAbout] = useState(false)
   const [palette, setPalette] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
+  const [portable, setPortable] = useState(false)
   const [sidebar, setSidebar] = useStored("jackin.sidebar", true)
   const [expanded, setExpanded] = useStored<string[]>("jackin.folders", [])
   const [monitor, setMonitor] = useStored<MonitorSettings>("jackin.monitor", {
@@ -146,6 +148,7 @@ export function App() {
       setProblem(String(reason))
       setBackups(true)
     })
+    void isPortable().then(setPortable)
     const listening = onUpdateReady(setUpdate)
     return () => void listening.then((stop) => stop())
   }, [])
@@ -436,7 +439,7 @@ export function App() {
   const install = () => {
     const live = tabs.filter((tab) => tab.status === "connected").length
     const run = () => void installUpdate().catch(fail)
-    if (!live) return run()
+    if (!live || portable) return run()
     setQuestion({
       title: `Installer la ${update} ?`,
       description: `JackIn va redémarrer et couper ${live} session${live > 1 ? "s" : ""} SSH.`,
@@ -788,7 +791,7 @@ export function App() {
         {update && (
           <Button onClick={install} size="xs">
             <DownloadIcon />
-            Installer la {update}
+            {portable ? "Télécharger" : "Installer"} la {update}
           </Button>
         )}
         {active && active.retryAt !== null && (
@@ -871,7 +874,11 @@ export function App() {
         />
       )}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
-      <AboutDialog onClose={() => setAbout(false)} open={about} />
+      <AboutDialog
+        onClose={() => setAbout(false)}
+        open={about}
+        portable={portable}
+      />
     </div>
   )
 }

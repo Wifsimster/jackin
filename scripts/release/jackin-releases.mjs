@@ -1,4 +1,4 @@
-// Étape de semantic-release : publie l'installeur signé dans jackin-releases, où les applications
+// Étape de semantic-release : publie les installeurs signés dans jackin-releases, où les applications
 // installées cherchent leurs mises à jour. Une clé de déploiement limitée à ce dépôt y pousse les
 // fichiers sur une branche provisoire ; jackin-releases.yml, poussé avec eux, y crée la release.
 import { execFileSync } from "node:child_process"
@@ -12,7 +12,11 @@ const REMOTE = `git@github.com:${REPO}.git`
 // Clé publique de GitHub : https://api.github.com/meta
 const HOST =
   "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
-const installerOf = (version) => `JackIn_${version}_x64-setup.exe`
+const filesOf = (version) => ({
+  nsis: `JackIn_${version}_x64-setup.exe`,
+  msi: `JackIn_${version}_x64.msi`,
+  portable: `JackIn_${version}_x64-portable.exe`,
+})
 
 /** Dépôt git vide et provisoire, qui s'identifie avec la clé de déploiement. */
 function repository(env) {
@@ -40,22 +44,25 @@ export function verifyConditions(_, { env }) {
 }
 
 export function verifyRelease(_, { nextRelease: { version } }) {
-  const installer = `installeur/${installerOf(version)}`
-  for (const file of [installer, `${installer}.sig`])
-    if (!existsSync(file)) throw new Error(`${file} absent`)
+  const { nsis, msi, portable } = filesOf(version)
+  for (const file of [nsis, `${nsis}.sig`, msi, `${msi}.sig`, portable])
+    if (!existsSync(`installeur/${file}`)) throw new Error(`installeur/${file} absent`)
 }
 
 export async function publish(_, { env, nextRelease: { version, gitTag, notes } }) {
-  const installer = installerOf(version)
+  const files = filesOf(version)
+  const update = (file) => ({
+    signature: readFileSync(`installeur/${file}.sig`, "utf8"),
+    url: `https://github.com/${REPO}/releases/download/${gitTag}/${file}`,
+  })
   const latest = {
     version,
     notes,
     pub_date: new Date().toISOString(),
     platforms: {
-      "windows-x86_64": {
-        signature: readFileSync(`installeur/${installer}.sig`, "utf8"),
-        url: `https://github.com/${REPO}/releases/download/${gitTag}/${installer}`,
-      },
+      // Une application installée par le MSI cherche d'abord la première, les autres la seconde.
+      "windows-x86_64-msi": update(files.msi),
+      "windows-x86_64": update(files.nsis),
     },
   }
   const { git, work } = repository(env)
@@ -64,7 +71,7 @@ export async function publish(_, { env, nextRelease: { version, gitTag, notes } 
     new URL("jackin-releases.yml", import.meta.url),
     join(work, ".github/workflows/publication.yml"),
   )
-  copyFileSync(`installeur/${installer}`, join(work, installer))
+  for (const file of Object.values(files)) copyFileSync(`installeur/${file}`, join(work, file))
   writeFileSync(join(work, "latest.json"), JSON.stringify(latest, null, 2))
   writeFileSync(join(work, "notes.md"), notes)
   git("add", "--all")

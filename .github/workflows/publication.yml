@@ -1,6 +1,6 @@
 name: Publication
-# Après chaque CI réussie sur main : si des commits le justifient, signe l'installeur que cette CI
-# a construit et testé, puis le publie. La version et les notes viennent des titres de commits.
+# Après chaque CI réussie sur main : si des commits le justifient, signe les installeurs que cette
+# CI a construits et testés, puis les publie. La version et les notes viennent des titres de commits.
 on:
   workflow_run:
     workflows: [CI]
@@ -44,7 +44,6 @@ jobs:
       actions: read
       contents: read
     env:
-      INSTALLER: installeur/JackIn_${{ needs.version.outputs.version }}_x64-setup.exe
       VERSION: ${{ needs.version.outputs.version }}
       RUN: ${{ github.event.workflow_run.id }}
     steps:
@@ -54,19 +53,25 @@ jobs:
       - run: gh run download "$RUN" --name installeur --dir installeur
         env: { GH_TOKEN: "${{ github.token }}" }
       # Arrive si une autre version est sortie pendant cette CI : son numéro était déjà pris.
-      - name: Vérifier la version de l'installeur
+      - name: Vérifier la version des installeurs
         run: |
-          [ -f "$INSTALLER" ] || {
-            echo "::error::$INSTALLER absent, la CI a construit $(ls installeur). Relancer toute la CI : gh run rerun $RUN"
-            exit 1
-          }
+          for suffix in -setup.exe .msi -portable.exe; do
+            file="installeur/JackIn_${VERSION}_x64$suffix"
+            [ -f "$file" ] || {
+              echo "::error::$file absent, la CI a construit $(ls installeur). Relancer toute la CI : gh run rerun $RUN"
+              exit 1
+            }
+          done
       - run: npm ci --ignore-scripts
       - name: Signer
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           # Vide tant que la clé n'a pas de mot de passe.
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx --no-install tauri signer sign --app-version "$VERSION" "$INSTALLER"
+        # Pas la version portable : elle ne sert jamais de mise à jour.
+        run: |
+          npx --no-install tauri signer sign --app-version "$VERSION" "installeur/JackIn_${VERSION}_x64-setup.exe"
+          npx --no-install tauri signer sign --app-version "$VERSION" "installeur/JackIn_${VERSION}_x64.msi"
       - uses: actions/upload-artifact@v6
         with:
           name: installeur-signe

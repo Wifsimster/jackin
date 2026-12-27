@@ -6,7 +6,7 @@
 Une console SSH Windows moderne, sombre et réactive, avec gestion des clés et des connexions, moniteur serveur par session et liens ouverts sur le PC. Usage personnel.
 
 ## Deliverable
-Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé.
+Un installeur Windows (NSIS), un paquet MSI et une version portable, produits par GitHub Actions depuis un dépôt privé.
 
 ## Décisions
 | Sujet | Décision |
@@ -36,7 +36,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Reconnexion | Automatique après une coupure, avec un délai croissant de 1 à 60 s, pendant une heure ; aussitôt si le réseau revient. Jamais après un refus du serveur ni après `exit` ; nouveau shell (tmux recommandé pour garder l'état), même terminal : l'affichage est conservé |
 | Une seule fenêtre | Relancer JackIn ramène celle qui est ouverte : deux instances s'effaceraient leurs sessions |
 | Démarrage | Restaure les onglets sans se reconnecter automatiquement |
-| Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
+| Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Un MSI se met à jour par un MSI ; la version portable signale la nouvelle version et ouvre la page de téléchargement. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
 | Verrouillage | Repose sur la session Windows ; pas de mot de passe maître en V1 |
 | Langue | Français et anglais |
