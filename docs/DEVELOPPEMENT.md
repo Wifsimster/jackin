@@ -37,7 +37,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 
 ## Publier une version
 
-Rien à lancer : fusionner dans `main` suffit. Une fois la CI réussie (elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](PLAN.md#budget-de-performance)), `publication.yml` signe l'installeur qu'elle a testé. [semantic-release](https://semantic-release.gitbook.io) le publie ensuite dans `jackin-releases`, puis dans les releases de ce dépôt.
+Rien à lancer : fusionner dans `main` suffit. Une fois la CI réussie (elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](PLAN.md#budget-de-performance)), `publication.yml` signe les installeurs qu'elle a testés (NSIS et MSI). [semantic-release](https://semantic-release.gitbook.io) les publie, avec la version portable, ensuite dans `jackin-releases`, puis dans les releases de ce dépôt.
 
 Le titre du commit décide de la suite, sous la forme `type(zone): description` :
 

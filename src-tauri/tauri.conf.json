@@ -29,7 +29,8 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis"
+      "nsis",
+      "msi"
     ],
     "icon": [
       "icons/32x32.png",
@@ -39,6 +40,9 @@
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "language": "fr-FR"
       },
       "nsis": {
         "installMode": "currentUser",

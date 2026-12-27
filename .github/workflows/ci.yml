@@ -66,11 +66,25 @@ jobs:
       - run: npm run build
       - run: cargo clippy -p jackin --all-targets -- -D warnings
       # Sans signature : la clé n'existe que dans publication.yml.
-      - run: npx tauri build
+      # Le programme seul est copié avant que les installeurs y inscrivent leur marque : c'est à son
+      # absence que la version portable se reconnaît.
+      - run: npx tauri build --no-bundle
+      - name: Garder la version portable
+        shell: bash
+        run: mkdir livraison && cp target/release/jackin.exe "livraison/JackIn_${VERSION}_x64-portable.exe"
+        env: { VERSION: "${{ needs.version.outputs.version }}" }
+      - run: npx tauri bundle
+      - name: Réunir les installeurs
+        shell: bash
+        run: |
+          cp "target/release/bundle/nsis/JackIn_${VERSION}_x64-setup.exe" livraison/
+          cp "target/release/bundle/msi/JackIn_${VERSION}_x64_fr-FR.msi" "livraison/JackIn_${VERSION}_x64.msi"
+          ls -l livraison
+        env: { VERSION: "${{ needs.version.outputs.version }}" }
       - uses: actions/upload-artifact@v6
         with:
           name: installeur
-          path: target/release/bundle/nsis/*.exe
+          path: livraison/
           if-no-files-found: error
 
   windows-e2e:

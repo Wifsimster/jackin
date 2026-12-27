@@ -21,7 +21,11 @@ import { peakThroughput } from "@/lib/throughput"
 
 const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} Mo`
 
-export function AboutDialog(props: { open: boolean; onClose: () => void }) {
+export function AboutDialog(props: {
+  open: boolean
+  portable: boolean
+  onClose: () => void
+}) {
   const [measures, setMeasures] = useState<Measures | null>(null)
   const [status, setStatus] = useState("")
   const [searching, setSearching] = useState(false)
@@ -58,7 +62,7 @@ export function AboutDialog(props: { open: boolean; onClose: () => void }) {
       const version = await checkUpdate()
       setStatus(
         version
-          ? `Version ${version} téléchargée, prête à installer.`
+          ? `Version ${version} ${props.portable ? "disponible" : "téléchargée, prête à installer"}.`
           : "JackIn est à jour.",
       )
     } catch (error) {

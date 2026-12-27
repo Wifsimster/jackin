@@ -294,6 +294,8 @@ export const interfaceReady = () => invoke("interface_ready")
 export const measure = () => invoke<Measures>("measure")
 export const showJournal = () => invoke("show_journal")
 export const checkUpdate = () => invoke<string | null>("check_update")
+/** Version sans installation : sa mise à jour se télécharge à la main. */
+export const isPortable = () => invoke<boolean>("is_portable")
 export const installUpdate = () => invoke("install_update")
 export const onUpdateReady = (handler: (version: string) => void) =>
   listen<string>("update-ready", (event) => handler(event.payload))

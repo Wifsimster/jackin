@@ -1,14 +1,25 @@
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
 const INTERVAL: Duration = Duration::from_secs(6 * 3600);
+const DOWNLOADS: &str = "https://github.com/DamienBattistella/jackin-releases/releases/latest";
 
 /// Mise à jour téléchargée et vérifiée, en attente de l'accord de l'utilisateur.
 #[derive(Default)]
 pub struct Updates(Mutex<Option<(Update, Vec<u8>)>>);
+
+/// Lancé sans avoir été installé : l'installeur ne remplacerait pas ce fichier-là.
+#[tauri::command]
+pub fn is_portable() -> bool {
+    // Si la marque de l'installeur manquait, le désinstalleur dit encore que JackIn est installé.
+    let installed = tauri::utils::platform::bundle_type().is_some()
+        || std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists());
+    !installed
+}
 
 /// Cherche et télécharge en arrière-plan. N'installe jamais seul : cela couperait les sessions.
 pub fn watch(app: AppHandle) {
@@ -44,7 +55,7 @@ async fn fetch(app: &AppHandle) -> Result<Option<String>, String> {
     let downloaded = ready
         .as_ref()
         .is_some_and(|(known, _)| known.version == version);
-    if !downloaded {
+    if !downloaded && !is_portable() {
         // La signature est vérifiée par le plugin avant de rendre les octets.
         let bytes = update
             .download(|_, _| {}, || {})
@@ -64,6 +75,12 @@ pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
+    if is_portable() {
+        return app
+            .opener()
+            .open_url(DOWNLOADS, None::<&str>)
+            .map_err(|e| e.to_string());
+    }
     let ready = updates.0.lock().await;
     let (update, bytes) = ready.as_ref().ok_or("Aucune mise à jour téléchargée")?;
     tracing::info!(version = update.version, "installation de la mise à jour");

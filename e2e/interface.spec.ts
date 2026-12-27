@@ -138,6 +138,8 @@ async function fakeBackend(page: Page) {
           return null
         case "export_library":
           return "D:\\connexions-jackin.toml"
+        case "is_portable":
+          return window.name === "portable"
         case "import_ssh_config":
           return { added: 2, known: 0, skipped: { "dépôt Git": 1 } }
         case "import_backup":
@@ -1930,6 +1932,25 @@ test("les sessions ouvertes reviennent au lancement, sans se connecter", async (
   await page.keyboard.press("Enter")
   await expect.poll(() => started(page)).toEqual(["demo-web"])
   await expect(open.getByRole("listitem")).toHaveCount(1)
+})
+
+test("la version portable propose de télécharger la nouvelle", async ({
+  page,
+}) => {
+  // `window.name` survit au chargement : l'interface pose la question dès son lancement.
+  await page.addInitScript(() => {
+    window.name = "portable"
+  })
+  await fakeBackend(page)
+  await page.evaluate(() => window.fire("update-ready", "0.9.0"))
+  await page.getByRole("button", { name: "Télécharger la 0.9.0" }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.calls.some((call) => call.command === "install_update"),
+      ),
+    )
+    .toBe(true)
 })
 
 test("un tunnel impossible est expliqué", async ({ page }) => {

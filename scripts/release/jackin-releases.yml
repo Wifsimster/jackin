@@ -19,5 +19,5 @@ jobs:
       - run: |
           tag=${GITHUB_REF_NAME#publication/}
           gh release create "$tag" --target main --title "JackIn ${tag#v}" --notes-file notes.md \
-            JackIn_*_x64-setup.exe latest.json
+            JackIn_*_x64-setup.exe JackIn_*_x64.msi JackIn_*_x64-portable.exe latest.json
       - run: gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$GITHUB_REF_NAME"
