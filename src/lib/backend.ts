@@ -285,6 +285,9 @@ export const writeClipboard = (text: string) =>
   invoke("write_clipboard", { text })
 export const defaultKey = () => invoke<string | null>("default_key")
 export const pickKey = () => invoke<string | null>("pick_key")
+/** `null` si l'utilisateur renonce à choisir un fichier. */
+export const saveText = (name: string, text: string) =>
+  invoke<string | null>("save_text", { name, text })
 export const interfaceReady = () => invoke("interface_ready")
 export const measure = () => invoke<Measures>("measure")
 export const showJournal = () => invoke("show_journal")

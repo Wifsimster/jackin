@@ -1493,6 +1493,49 @@ test("copier et coller à la souris et au clavier", async ({ page }) => {
   await expect.poll(() => sent(page)).toBe("erreur\x03fatale")
 })
 
+test("chercher dans le terminal et enregistrer son affichage", async ({
+  page,
+}) => {
+  await connect(page)
+  const long = "x".repeat(300)
+  await page.evaluate((long) => {
+    window.output(`Erreur 1\r\n${long}fin\r\n`)
+    window.output("rien\r\n".repeat(200))
+    window.output("erreur 2\r\n$ ")
+  }, long)
+  await page.waitForTimeout(200)
+  await page.keyboard.press("Control+Shift+F")
+  const field = page.getByLabel("Rechercher dans le terminal")
+  await expect(field).toBeFocused()
+  await field.fill("erreur")
+  const bar = page.getByRole("search")
+  await expect(bar.getByText("2/2")).toBeVisible()
+  await page.keyboard.press("Enter")
+  await expect(bar.getByText("1/2")).toBeVisible()
+  await expect(page.locator(".xterm-rows")).toContainText("Erreur 1")
+  await page.screenshot({ path: "test-results/recherche.png" })
+  await field.fill("introuvable")
+  await expect(bar.getByText("Aucun")).toBeVisible()
+  // Chercher ne copie rien.
+  expect(await page.evaluate(() => window.clipboard)).toBe("")
+  await page.keyboard.press("Escape")
+  await expect(bar).toBeHidden()
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+
+  await page.keyboard.press("Control+k")
+  await page.getByLabel("Session ou action").fill("affichage")
+  await page.keyboard.press("Enter")
+  const saved = () =>
+    page.evaluate(
+      () => window.calls.find((c) => c.command === "save_text")?.args,
+    )
+  await expect.poll(saved).toMatchObject({
+    name: expect.stringMatching(/^bob@demo-web-2222 .*\.txt$/),
+  })
+  // Une ligne plus large que la fenêtre reste entière.
+  expect((await saved())?.text).toContain(`Erreur 1\r\n${long}fin\r\nrien`)
+})
+
 test("un collage de plusieurs lignes demande confirmation", async ({
   page,
 }) => {
