@@ -472,8 +472,14 @@ test("une session en échec se corrige et se relance", async ({ page }) => {
   await page.screenshot({ path: "test-results/echec.png" })
   await page.getByRole("button", { name: "Modifier la session" }).click()
   await expect(page.getByLabel("Serveur")).toHaveValue("demo-web")
+  await expect(
+    page.locator("form").getByRole("button", {
+      name: /^(Tester|Enregistrer|Se connecter)$/,
+    }),
+  ).toHaveText(["Tester", "Enregistrer", "Se connecter"])
+  await page.screenshot({ path: "test-results/modifier.png" })
   await page.getByLabel("Serveur").fill("demo-api")
-  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.keyboard.press("Enter")
   await expect.poll(() => started(page)).toEqual(["demo-web", "demo-api"])
   const open = page.getByRole("region", { name: "Sessions ouvertes" })
   await expect(open.getByRole("listitem")).toHaveCount(1)

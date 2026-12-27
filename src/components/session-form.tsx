@@ -129,13 +129,14 @@ export function SessionForm(props: {
     }
     if (running.current === current) running.current = null
   }
+  const save = (connect: boolean) => {
+    const session = read()
+    if (!session) return
+    props.onSubmit(session, connect).catch((reason) => setError(String(reason)))
+  }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const { submitter } = event.nativeEvent as SubmitEvent
-    const result = read()
-    if (!result) return
-    const connect = submitter?.getAttribute("value") !== "save"
-    props.onSubmit(result, connect).catch((reason) => setError(String(reason)))
+    save(true)
   }
 
   return (
@@ -339,9 +340,6 @@ export function SessionForm(props: {
           </p>
         )}
         <div className="flex gap-2">
-          <Button className="flex-1" size="lg" type="submit" value="connect">
-            Se connecter
-          </Button>
           <Button
             loading={test === "running"}
             onClick={runTest}
@@ -351,8 +349,12 @@ export function SessionForm(props: {
           >
             Tester
           </Button>
-          <Button size="lg" type="submit" value="save" variant="outline">
+          <Button onClick={() => save(false)} size="lg" variant="outline">
             Enregistrer
+          </Button>
+          {/* Seul bouton d'envoi : Entrée se connecte. */}
+          <Button className="flex-1" size="lg" type="submit">
+            Se connecter
           </Button>
         </div>
       </form>
