@@ -3,7 +3,9 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 
 use jackin_core::Secret;
-use jackin_store::{Auth, Backup, Folder, Item, SavedSession, Store, parse_mobaxterm};
+use jackin_store::{
+    Auth, Backup, Folder, Imported, Item, SavedSession, Store, parse_mobaxterm, read_ssh_config,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -261,6 +263,23 @@ pub fn import_sessions(
             "Aucune session dans ce fichier : l'export MobaXterm doit inclure les sessions".into(),
         );
     }
+    add(&library, imported)
+}
+
+/// Serveurs de `~/.ssh/config`, qui n'est jamais modifié.
+#[tauri::command]
+pub fn import_ssh_config(
+    app: AppHandle,
+    library: State<'_, Library>,
+) -> Result<ImportReport, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let imported = read_ssh_config(&home)
+        .map_err(|e| format!("Lecture de .ssh\\config impossible : {e}"))?
+        .ok_or("Il n'y a pas de fichier .ssh\\config sur ce PC")?;
+    add(&library, imported)
+}
+
+fn add(library: &Library, imported: Imported) -> Result<ImportReport, String> {
     let found = imported.sessions.len();
     let added = library.with(|store| store.import(imported.sessions))?;
     let mut skipped = BTreeMap::new();

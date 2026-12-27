@@ -40,6 +40,8 @@ JackIn s'adresse aux personnes qui interviennent chaque jour sur des serveurs de
 
 Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « Se connecter » l'enregistre au passage. « Tester » vérifie d'abord que la connexion fonctionne, sans enregistrer le serveur.
 
+Vous utilisez déjà `ssh` dans un terminal ? « Importer .ssh/config » reprend vos serveurs, leurs clés et leurs bastions, sans toucher au fichier.
+
 Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », en bas de la barre latérale.
 
 ![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)

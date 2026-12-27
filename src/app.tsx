@@ -41,6 +41,7 @@ import {
   deleteSession,
   type ImportReport,
   importSessions,
+  importSshConfig,
   installUpdate,
   type Library,
   moveItem,
@@ -359,6 +360,8 @@ export function App() {
     setNotice(parts.join(" · "))
   }
 
+  const startSshImport = () =>
+    void importSshConfig().then(reportImport).catch(fail)
   const startImport = () => void runImport().catch(fail)
 
   const onEvent = (id: number, event: SessionEvent) => {
@@ -523,6 +526,11 @@ export function App() {
       run: startImport,
     },
     {
+      name: "Importer depuis .ssh/config",
+      Icon: ImportIcon,
+      run: startSshImport,
+    },
+    {
       name: `${sidebar ? "Masquer" : "Afficher"} la barre latérale`,
       Icon: PanelLeftIcon,
       shortcut: SHORTCUTS.sidebar,
@@ -563,6 +571,7 @@ export function App() {
               )
             }
             onImport={startImport}
+            onImportSsh={startSshImport}
             onKeys={showKeys}
             onMove={(moved, drop) => void move(moved, drop).catch(fail)}
             onNew={(folder) => showForm({ ...emptySession, folder })}

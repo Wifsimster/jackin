@@ -78,6 +78,7 @@ fn main() {
             library::import_backup,
             library::pick_import,
             library::import_sessions,
+            library::import_ssh_config,
             sessions::start_session,
             sessions::test_session,
             sessions::answer_prompt,
