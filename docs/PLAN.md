@@ -17,7 +17,8 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Animation de lancement | La fiche se branche une fois l'interface prête, 1,3 s environ. Le premier geste l'écarte ; absente si Windows désactive les effets d'animation |
 | Barre de titre | Dessinée par l'application, avec le nom de la session affichée. Windows y reconnaît ses boutons : dispositions de Windows 11 au survol d'« Agrandir », double-clic sur la barre pour agrandir |
 | Paramétrage | 100 % dans l'application. Le fichier TOML n'est que le stockage |
-| Import / export | Connexions, réglages, thèmes, raccourcis. Secrets exclus par défaut ; option chiffrée par mot de passe |
+| Import / export | Connexions, sans aucun secret : l'import ajoute ce qui manque. À venir : réglages, thèmes, raccourcis, et une option chiffrée par mot de passe pour les secrets |
+| Sauvegardes | Une copie avant le premier changement du jour, une avant chaque suppression, import ou restauration ; 30 gardées de chaque sorte. Proposées d'elles-mêmes si le fichier des sessions est illisible, qui est alors mis de côté |
 | Sessions | Barre latérale de largeur réglable : ouvertes, puis enregistrées par dossiers. Se connecter enregistre la session ; la tester depuis le formulaire vérifie la connexion, authentification comprise, sans enregistrer la session |
 | Dossiers | Se créent, se renomment, se déplacent et se suppriment ; un dossier vide reste. En supprimer un propose de garder son contenu |
 | Ordre | Une session ou un dossier se glisse à n'importe quelle place, dans n'importe quel dossier. Un dossier jamais rangé à la main reste trié par nom ; dans les autres, les nouveautés vont à la fin |

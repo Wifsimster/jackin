@@ -2,6 +2,7 @@ import {
   ActivityIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  DatabaseBackupIcon,
   DownloadIcon,
   FolderPlusIcon,
   ImportIcon,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { AboutDialog } from "@/components/about-dialog"
+import { BackupsDialog } from "@/components/backups-dialog"
 import { ErrorMessage } from "@/components/error-message"
 import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
 import { KeysView } from "@/components/keys-view"
@@ -35,6 +37,7 @@ import {
   answerPrompt,
   deleteFolder,
   deleteSession,
+  type ImportReport,
   importSessions,
   installUpdate,
   type Library,
@@ -88,6 +91,9 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [folderEdit, setFolderEdit] = useState<FolderEdit | null>(null)
+  /** Pourquoi les sessions sont illisibles. */
+  const [problem, setProblem] = useState<string | null>(null)
+  const [backups, setBackups] = useState(false)
   const [about, setAbout] = useState(false)
   const [palette, setPalette] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
@@ -104,7 +110,10 @@ export function App() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: au démarrage seulement
   useEffect(() => {
-    refresh().catch(fail)
+    refresh().catch((reason) => {
+      setProblem(String(reason))
+      setBackups(true)
+    })
     const listening = onUpdateReady(setUpdate)
     return () => void listening.then((stop) => stop())
   }, [])
@@ -277,7 +286,9 @@ export function App() {
   const runImport = async () => {
     const path = await pickImport()
     if (!path) return
-    const report = await importSessions(path)
+    await reportImport(await importSessions(path))
+  }
+  const reportImport = async (report: ImportReport) => {
     await refresh()
     const parts = [count(report.added, "session/ importée/")]
     if (report.known) parts.push(count(report.known, "déjà présente/"))
@@ -405,6 +416,11 @@ export function App() {
     },
     { name: "Clés SSH", Icon: KeyRoundIcon, run: showKeys },
     {
+      name: "Sauvegardes des connexions",
+      Icon: DatabaseBackupIcon,
+      run: () => setBackups(true),
+    },
+    {
       name: "Importer depuis MobaXterm",
       Icon: ImportIcon,
       run: startImport,
@@ -436,6 +452,7 @@ export function App() {
             activeTab={active?.id ?? null}
             expanded={expanded}
             library={library}
+            onBackups={() => setBackups(true)}
             onClose={close}
             onDelete={remove}
             onDeleteFolder={askRemoveFolder}
@@ -611,6 +628,21 @@ export function App() {
           folders={folders}
           onClose={() => setFolderEdit(null)}
           onSubmit={submitFolder}
+        />
+      )}
+      {backups && (
+        <BackupsDialog
+          onClose={() => setBackups(false)}
+          onImported={(report) => void reportImport(report).catch(fail)}
+          onNotice={setNotice}
+          onRestored={async () => {
+            await refresh()
+            setProblem(null)
+            setNotice("Connexions restaurées")
+            // Une session disparue ne doit pas revenir en enregistrant l'ancien formulaire.
+            if (view.kind === "form" && view.session.id) showForm(emptySession)
+          }}
+          problem={problem}
         />
       )}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />

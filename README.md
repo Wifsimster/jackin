@@ -50,6 +50,12 @@ Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour 
 
 ![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
 
+### Retrouver ses serveurs après une erreur
+
+JackIn garde des copies datées de votre liste : une par jour de changement, et une avant chaque suppression. Menu « … », puis « Sauvegardes des connexions » : choisissez une date et restaurez.
+
+Le même écran exporte la liste dans un fichier, pour la mettre à l'abri ou changer de PC. Les mots de passe et les clés n'en font jamais partie.
+
 ### Tout faire au clavier
 
 Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. La même fenêtre lance aussi les actions de JackIn et rappelle leurs raccourcis.

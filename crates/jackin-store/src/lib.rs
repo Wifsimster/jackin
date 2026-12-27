@@ -1,5 +1,6 @@
 //! Sessions enregistrées. Aucun secret ici : ils vont dans le coffre de Windows.
 
+mod backups;
 mod mobaxterm;
 
 use std::{
@@ -11,6 +12,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use backups::Backups;
+pub use backups::{Backup, Reason};
 pub use mobaxterm::{Imported, parse as parse_mobaxterm};
 
 const VERSION: u32 = 1;
@@ -25,6 +28,8 @@ pub enum Error {
     TooRecent(String),
     #[error("Le dossier « {0} » existe déjà à cet endroit")]
     FolderExists(String),
+    #[error("Cette sauvegarde n'existe plus")]
+    UnknownBackup,
     #[error("Encodage des sessions impossible : {0}")]
     Encode(#[from] toml::ser::Error),
 }
@@ -87,7 +92,7 @@ pub enum Item {
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
-struct File {
+pub(crate) struct File {
     version: u32,
     #[serde(default)]
     folders: Vec<Folder>,
@@ -136,6 +141,18 @@ impl File {
         Ok(())
     }
 
+    /// Ajoute les sessions absentes et retourne leur nombre.
+    fn add(&mut self, sessions: impl IntoIterator<Item = SavedSession>) -> usize {
+        let before = self.sessions.len();
+        for mut session in sessions {
+            if !self.sessions.iter().any(|s| same(s, &session)) {
+                session.id = new_id();
+                self.sessions.push(session);
+            }
+        }
+        self.sessions.len() - before
+    }
+
     fn check_free(&self, path: &[String]) -> Result<(), Error> {
         if self.folders.iter().any(|f| f.path == path) {
             let name = path.last().cloned().unwrap_or_default();
@@ -168,37 +185,80 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: PathBuf) -> Result<Self, Error> {
-        let shown = path.display().to_string();
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Ok(Self {
-                    path,
-                    file: File::default(),
-                });
-            }
-            Err(source) => {
-                return Err(Error::Io {
-                    path: shown,
-                    source,
-                });
-            }
-        };
-        #[derive(Deserialize)]
-        struct Header {
-            version: u32,
-        }
-        let corrupt = |e: toml::de::Error| Error::Corrupt {
-            path: shown.clone(),
-            reason: e.message().into(),
-        };
-        // La version d'abord : un format futur ne doit pas passer pour un fichier abîmé.
-        if toml::from_str::<Header>(&text).map_err(corrupt)?.version > VERSION {
-            return Err(Error::TooRecent(shown));
-        }
-        let mut file: File = toml::from_str(&text).map_err(corrupt)?;
-        file.complete();
+        let file = read_file(&path)?.unwrap_or_default();
         Ok(Self { path, file })
+    }
+
+    /// Copies du fichier `path`, de la plus récente à la plus ancienne, même s'il est illisible.
+    pub fn backups(path: &Path) -> Result<Vec<Backup>, Error> {
+        Backups::beside(path).list()
+    }
+
+    /// Remplace tout par une copie. L'état actuel est lui-même gardé.
+    pub fn restore(&mut self, backup: &str) -> Result<(), Error> {
+        let file = Backups::beside(&self.path).read(backup)?;
+        self.replace_after(Reason::Precaution, file)
+    }
+
+    /// Repart d'une copie quand le fichier est illisible. Il est mis de côté, jamais effacé.
+    pub fn recover(path: PathBuf, backup: &str) -> Result<Self, Error> {
+        let file = Backups::beside(&path).read(backup)?;
+        let aside = (1..)
+            .map(|n| path.with_extension(format!("illisible-{n}.toml")))
+            .find(|aside| !aside.exists())
+            .expect("un nom est toujours libre");
+        let failed = |source| Error::Io {
+            path: path.display().to_string(),
+            source,
+        };
+        if path.exists() {
+            fs::rename(&path, aside).map_err(failed)?;
+        }
+        let mut store = Self {
+            path,
+            file: File::default(),
+        };
+        store.replace(file)?;
+        Ok(store)
+    }
+
+    /// Écrit les sessions et les dossiers dans un fichier que `import_file` relit. Sans secret.
+    pub fn export(&self, path: &Path) -> Result<(), Error> {
+        let file = File {
+            version: VERSION,
+            ..self.file.clone()
+        };
+        write_new(path, &toml::to_string_pretty(&file)?).map_err(|source| Error::Io {
+            path: path.display().to_string(),
+            source,
+        })
+    }
+
+    /// Ajoute ce qui manque d'un export. Retourne le nombre de sessions ajoutées et trouvées.
+    pub fn import_file(&mut self, path: &Path) -> Result<(usize, usize), Error> {
+        let imported = read_file(path)?.unwrap_or_default();
+        let found = imported.sessions.len();
+        // L'ordre choisi à la main ne vaut que dans une bibliothèque vierge.
+        let is_new = self.file.sessions.is_empty() && self.file.folders.is_empty();
+        let place = |position: Option<u32>| position.filter(|_| is_new);
+        let mut file = self.file.clone();
+        for folder in imported.folders {
+            if file.check_free(&folder.path).is_ok() {
+                file.folders.push(Folder {
+                    position: place(folder.position),
+                    ..folder
+                });
+            }
+        }
+        let sessions = imported.sessions.into_iter().map(|session| SavedSession {
+            position: place(session.position),
+            ..session
+        });
+        let added = file.add(sessions);
+        if added > 0 || file.folders.len() > self.file.folders.len() {
+            self.replace_after(Reason::Precaution, file)?;
+        }
+        Ok((added, found))
     }
 
     pub fn sessions(&self) -> &[SavedSession] {
@@ -240,7 +300,7 @@ impl Store {
             return Ok(None);
         };
         let removed = file.sessions.remove(index);
-        self.replace(file)?;
+        self.replace_after(Reason::Precaution, file)?;
         Ok(Some(removed))
     }
 
@@ -322,28 +382,27 @@ impl Store {
                 .into_iter()
                 .partition(|s| s.folder.starts_with(path));
         }
-        self.replace(file)?;
+        self.replace_after(Reason::Precaution, file)?;
         Ok(removed)
     }
 
     /// Ajoute les sessions absentes et retourne leur nombre : réimporter ne crée pas de doublons.
     pub fn import(&mut self, imported: Vec<SavedSession>) -> Result<usize, Error> {
         let mut file = self.file.clone();
-        for mut session in imported {
-            if !file.sessions.iter().any(|s| same(s, &session)) {
-                session.id = new_id();
-                file.sessions.push(session);
-            }
-        }
-        let added = file.sessions.len() - self.file.sessions.len();
+        let added = file.add(imported);
         if added > 0 {
-            self.replace(file)?;
+            self.replace_after(Reason::Precaution, file)?;
         }
         Ok(added)
     }
 
-    /// La mémoire ne change que si le disque a suivi.
-    fn replace(&mut self, mut file: File) -> Result<(), Error> {
+    fn replace(&mut self, file: File) -> Result<(), Error> {
+        self.replace_after(Reason::Daily, file)
+    }
+
+    /// La mémoire ne change que si le disque a suivi, et rien n'est remplacé sans copie.
+    fn replace_after(&mut self, reason: Reason, mut file: File) -> Result<(), Error> {
+        Backups::beside(&self.path).keep(&self.file, reason)?;
         file.version = VERSION;
         file.complete();
         write(&self.path, &toml::to_string_pretty(&file)?).map_err(|source| Error::Io {
@@ -367,9 +426,53 @@ fn same(a: &SavedSession, b: &SavedSession) -> bool {
     a.name == b.name && a.folder == b.folder && a.target == b.target && a.jumps == b.jumps
 }
 
-/// Écrit à côté puis remplace d'un coup : une coupure ne laisse jamais un fichier à moitié écrit.
-/// La version précédente reste dans `.bak`.
+/// `None` si le fichier n'existe pas.
+fn read_file(path: &Path) -> Result<Option<File>, Error> {
+    let shown = path.display().to_string();
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // Un fichier coupé ou écrasé n'est souvent même plus du texte.
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Err(Error::Corrupt {
+                path: shown,
+                reason: "ce n'est pas du texte".into(),
+            });
+        }
+        Err(source) => {
+            return Err(Error::Io {
+                path: shown,
+                source,
+            });
+        }
+    };
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    let corrupt = |e: toml::de::Error| Error::Corrupt {
+        path: shown.clone(),
+        reason: e.message().into(),
+    };
+    // La version d'abord : un format futur ne doit pas passer pour un fichier abîmé.
+    if toml::from_str::<Header>(&text).map_err(corrupt)?.version > VERSION {
+        return Err(Error::TooRecent(shown));
+    }
+    let mut file: File = toml::from_str(&text).map_err(corrupt)?;
+    file.complete();
+    Ok(Some(file))
+}
+
+/// Garde aussi la version précédente dans `.bak`.
 fn write(path: &Path, text: &str) -> io::Result<()> {
+    if path.exists() {
+        fs::copy(path, path.with_extension("bak"))?;
+    }
+    write_new(path, text)
+}
+
+/// Écrit à côté puis remplace d'un coup : une coupure ne laisse jamais un fichier à moitié écrit.
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -378,9 +481,6 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
     io::Write::write_all(&mut file, text.as_bytes())?;
     file.sync_all()?;
     drop(file);
-    if path.exists() {
-        fs::copy(path, path.with_extension("bak"))?;
-    }
     fs::rename(temporary, path)
 }
 
@@ -465,6 +565,65 @@ mod tests {
 
         assert_eq!(store.delete(&saved.id).unwrap(), Some(saved));
         assert!(Store::open(path).unwrap().sessions().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_folder_comes_back_after_other_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("s.toml");
+        let mut store = Store::open(file.clone()).unwrap();
+        store.save(session("web", "h")).unwrap();
+        store.delete_folder(&path("Prod"), false).unwrap();
+        let mut other = session("autre", "x");
+        other.folder.clear();
+        store.save(other).unwrap();
+
+        let backups = Store::backups(&file).unwrap();
+        let before = backups.iter().find(|b| b.sessions == 1).unwrap();
+        store.restore(&before.id).unwrap();
+        assert_eq!(content(&store).1, ["Prod/Web/web"]);
+        // Restaurer se défait aussi.
+        let undo = &Store::backups(&file).unwrap()[0];
+        store.restore(&undo.id).unwrap();
+        assert_eq!(content(&store).1, ["autre"]);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("s.toml");
+        let mut store = Store::open(file.clone()).unwrap();
+        store.save(session("web", "h")).unwrap();
+        store.save(session("base", "b")).unwrap();
+        fs::write(&file, [0xff, 0xfe, 0, 0]).unwrap();
+        assert!(matches!(
+            Store::open(file.clone()),
+            Err(Error::Corrupt { .. })
+        ));
+        let backups = Store::backups(&file).unwrap();
+        let store = Store::recover(file.clone(), &backups[0].id).unwrap();
+        assert_eq!(content(&store).1, ["Prod/Web/web"]);
+        let aside = dir.path().join("s.illisible-1.toml");
+        assert_eq!(fs::read(aside).unwrap(), [0xff, 0xfe, 0, 0]);
+    }
+
+    #[test]
+    fn an_export_is_complete_and_adds_no_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("s.toml")).unwrap();
+        let web = store.save(session("web", "h")).unwrap();
+        store.save_folder(None, folder("Vide", "box")).unwrap();
+        store
+            .move_item(&Item::Session(web.id), &path("Vide"), &[])
+            .unwrap();
+        let export = dir.path().join("export.toml");
+        store.export(&export).unwrap();
+
+        let mut other = Store::open(dir.path().join("autre").join("s.toml")).unwrap();
+        assert_eq!(other.import_file(&export).unwrap(), (1, 1));
+        assert_eq!(content(&other), content(&store));
+        assert_eq!(other.import_file(&export).unwrap(), (0, 1));
+        assert_eq!(content(&other), content(&store));
     }
 
     #[test]

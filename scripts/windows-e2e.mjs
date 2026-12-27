@@ -238,6 +238,17 @@ try {
   )
   assert.deepEqual(report, { added: 1, known: 0, skipped: { RDP: 1 } })
 
+  // L'import a gardé une copie de ce qui le précédait. Restaurer se défait aussi.
+  const invoke = (command, args) =>
+    page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [command, args])
+  const count = async () => (await invoke("read_library")).sessions.length
+  const [beforeImport] = await invoke("list_backups")
+  assert.deepEqual([beforeImport.reason, beforeImport.sessions, await count()], ["precaution", 1, 2])
+  await invoke("restore_backup", { id: beforeImport.id })
+  assert.equal(await count(), 1)
+  await invoke("restore_backup", { id: (await invoke("list_backups"))[0].id })
+  assert.equal(await count(), 2)
+
   // Après rechargement : sessions relues du disque, passphrase reprise du coffre.
   await page.reload()
   const saved = page.getByRole("region", { name: "Sessions enregistrées" })
