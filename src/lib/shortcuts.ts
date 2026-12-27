@@ -12,6 +12,7 @@ export const SHORTCUTS = {
   close: "Ctrl+Maj+W",
   sidebar: "Ctrl+Maj+B",
   search: "Ctrl+Maj+F",
+  split: "Ctrl+Maj+D",
   settings: "Ctrl+,",
 }
 export type Shortcut = keyof typeof SHORTCUTS
@@ -25,6 +26,7 @@ export const SHORTCUT_NAMES: Record<Shortcut, string> = {
   close: "Fermer la session affichée",
   sidebar: "Barre latérale",
   search: "Rechercher dans le terminal",
+  split: "Diviser l'écran, ou ne plus le diviser",
   settings: "Réglages",
 }
 const NAMES = Object.keys(SHORTCUTS) as Shortcut[]

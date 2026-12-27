@@ -55,6 +55,9 @@ import { useStored } from "@/lib/use-stored"
 type Actions = {
   onOpen: (session: SavedSession) => void
   onOpenAgain: (session: SavedSession) => void
+  /** Près de la session affichée. */
+  onOpenBeside: (session: SavedSession) => void
+  activeTab: number | null
   onEdit: (session: SavedSession) => void
   onDelete: (session: SavedSession) => void
   /** Le chemin est celui du dossier qui accueille la nouveauté. */
@@ -67,7 +70,9 @@ type Actions = {
 
 type Props = Actions & {
   tabs: Tab[]
-  activeTab: number | null
+  /** Sessions côte à côte. */
+  shownTabs: number[] | null
+  onBeside: (tab: number) => void
   library: Library
   expanded: string[]
   onMove: (moved: Entry, drop: Drop) => void
@@ -135,18 +140,43 @@ export function Sidebar(props: Props) {
             <ul>
               {props.tabs.map((tab) => (
                 <li className="group relative" key={tab.id}>
-                  <button
-                    aria-current={tab.id === props.activeTab || undefined}
-                    className={`${row} pr-8 pl-2 aria-[current]:bg-primary/12 aria-[current]:text-foreground`}
-                    onAuxClick={(e) => e.button === 1 && props.onClose(tab.id)}
-                    onClick={() => props.onSelect(tab.id)}
-                    title={address(tab.session)}
-                    type="button"
-                  >
-                    <StatusDot tab={tab} />
-                    <ItemIcon icon={tab.session.icon} kind="server" />
-                    <span className="truncate">{displayName(tab.session)}</span>
-                  </button>
+                  <ContextMenu>
+                    <ContextMenuTrigger
+                      aria-current={tab.id === props.activeTab || undefined}
+                      className={`${row} pr-8 pl-2 data-shown:bg-accent/60 aria-[current]:bg-primary/12 aria-[current]:text-foreground`}
+                      data-shown={
+                        (tab.id !== props.activeTab &&
+                          props.shownTabs?.includes(tab.id)) ||
+                        undefined
+                      }
+                      onAuxClick={(e) =>
+                        e.button === 1 && props.onClose(tab.id)
+                      }
+                      onClick={() => props.onSelect(tab.id)}
+                      render={<button type="button" />}
+                      title={address(tab.session)}
+                    >
+                      <StatusDot tab={tab} />
+                      <ItemIcon icon={tab.session.icon} kind="server" />
+                      <span className="truncate">
+                        {displayName(tab.session)}
+                      </span>
+                    </ContextMenuTrigger>
+                    <ContextMenuPopup>
+                      <ContextMenuItem
+                        disabled={
+                          props.activeTab === null || props.activeTab === tab.id
+                        }
+                        onClick={() => props.onBeside(tab.id)}
+                      >
+                        Afficher à côté
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onClick={() => props.onClose(tab.id)}>
+                        Fermer
+                      </ContextMenuItem>
+                    </ContextMenuPopup>
+                  </ContextMenu>
                   <Button
                     aria-label={`Fermer ${displayName(tab.session)}`}
                     className="absolute top-0.5 right-0.5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
@@ -448,6 +478,11 @@ function SessionRow({
           <ContextMenuItem onClick={() => props.onOpenAgain(session)}>
             Ouvrir dans une nouvelle session
           </ContextMenuItem>
+          {props.activeTab !== null && (
+            <ContextMenuItem onClick={() => props.onOpenBeside(session)}>
+              Ouvrir à côté
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onClick={() => props.onEdit(session)}>
             Modifier
           </ContextMenuItem>

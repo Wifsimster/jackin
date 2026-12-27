@@ -70,8 +70,10 @@ Affichés dans la palette, à côté de chaque action. Modifiables dans les rég
 | Ctrl+Maj+W | Ferme la session affichée |
 | Ctrl+Maj+B | Affiche ou masque la barre latérale |
 | Ctrl+Maj+F | Cherche dans le terminal : Entrée remonte, Maj+Entrée redescend |
+| Ctrl+Maj+D | Ouvre une seconde session à côté sur le même serveur, ou ne divise plus l'écran |
 | Ctrl+, | Ouvre les réglages |
 
+- Écran divisé : deux sessions, moitié-moitié. Passer à une troisième l'affiche seule ; revenir à l'une des deux les montre à nouveau ensemble. En fermer une laisse l'autre seule.
 - Un raccourci n'est jamais envoyé au serveur. Conséquence : Ctrl+K n'efface plus la fin de la ligne dans le shell, et Ctrl+3 à Ctrl+8 n'envoient plus de caractères de contrôle.
 - Les chiffres suivent la position de la touche : sans Maj, même sur un clavier français.
 - Une question ou un menu ouvert garde le clavier. Une question du serveur attend que la palette se ferme.

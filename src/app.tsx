@@ -2,12 +2,14 @@ import {
   ActivityIcon,
   ArrowDownIcon,
   ArrowUpIcon,
+  Columns2Icon,
   DatabaseBackupIcon,
   DownloadIcon,
   FolderPlusIcon,
   ImportIcon,
   InfoIcon,
   KeyRoundIcon,
+  Maximize2Icon,
   PanelLeftIcon,
   PlusIcon,
   RotateCwIcon,
@@ -17,7 +19,13 @@ import {
   TextSearchIcon,
   UnplugIcon,
 } from "lucide-react"
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react"
 import { AboutDialog } from "@/components/about-dialog"
 import { BackupsDialog } from "@/components/backups-dialog"
 import { ErrorMessage } from "@/components/error-message"
@@ -97,6 +105,8 @@ export function App() {
     key: 0,
     session: emptySession,
   })
+  /** Sessions côte à côte, de gauche à droite. Affichées tant que l'une des deux est choisie. */
+  const [split, setSplit] = useState<[number, number] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [folderEdit, setFolderEdit] = useState<FolderEdit | null>(null)
@@ -169,7 +179,7 @@ export function App() {
   const patch = (id: number, change: Partial<Tab>) =>
     setTabs((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)))
 
-  const openNew = (session: SavedSession) => {
+  const openNew = (session: SavedSession, beside?: Tab) => {
     // Session importée sans utilisateur : à compléter une fois.
     if (!session.user) {
       setNotice("Indique l'utilisateur de cette session")
@@ -177,6 +187,7 @@ export function App() {
     }
     const id = nextId.current++
     setTabs((all) => [...all, newTab(id, session, "connecting")])
+    if (beside) setSplit([beside.id, id])
     showTab(id)
   }
   const open = (session: SavedSession) => {
@@ -235,7 +246,10 @@ export function App() {
     const index = tabs.findIndex((tab) => tab.id === id)
     const left = tabs.filter((tab) => tab.id !== id)
     setTabs(left)
+    const other = split?.includes(id) && split.find((shown) => shown !== id)
+    if (other) setSplit(null)
     if (view.kind !== "tab" || view.id !== id) return
+    if (other) return showTab(other)
     const neighbour = left[Math.min(index, left.length - 1)]
     if (neighbour) showTab(neighbour.id)
     else showForm(emptySession)
@@ -433,6 +447,17 @@ export function App() {
 
   const active =
     view.kind === "tab" ? tabs.find((tab) => tab.id === view.id) : undefined
+  const pair = active && split?.includes(active.id) ? split : null
+  const isShown = (tab: Tab) => tab === active || !!pair?.includes(tab.id)
+  // Une question de l'autre côté : y aller, pour qu'on voie quel serveur la pose.
+  const asking =
+    active && !active.prompt
+      ? tabs.find((tab) => tab.prompt && isShown(tab))
+      : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: seulement quand la question arrive
+  useEffect(() => {
+    if (asking) showTab(asking.id)
+  }, [asking?.id])
   const prompt = active?.prompt
   const answer = (answers: string[] | null, remember = false) => {
     if (!active || !prompt) return
@@ -451,6 +476,15 @@ export function App() {
     const next = tabs.at((from + by) % tabs.length)
     if (next) showTab(next.id)
   }
+  const showBeside = (id: number) => {
+    if (!active || active.id === id) return
+    setSplit([active.id, id])
+    showTab(id)
+  }
+  const toggleSplit = () => {
+    if (pair) return setSplit(null)
+    if (active) openNew(current(active), active)
+  }
   const shortcuts: Record<Shortcut, () => void> = {
     palette: () => setPalette(!palette),
     next: () => step(1),
@@ -459,6 +493,7 @@ export function App() {
     close: () => active && close(active.id),
     sidebar: () => setSidebar(!sidebar),
     search: () => active && setSearching(active.id),
+    split: toggleSplit,
     settings: () => setSetup(true),
   }
   const saveOutput = async (tab: Tab) => {
@@ -501,6 +536,14 @@ export function App() {
       Icon: ArrowUpIcon,
       shortcut: keys.previous,
       run: shortcuts.previous,
+    },
+    active && {
+      name: pair
+        ? "Ne plus diviser l'écran"
+        : `Ouvrir ${displayName(active.session)} une seconde fois, à côté`,
+      Icon: Columns2Icon,
+      shortcut: keys.split,
+      run: shortcuts.split,
     },
     active?.opened && {
       name: "Rechercher dans le terminal",
@@ -579,6 +622,7 @@ export function App() {
             expanded={expanded}
             library={library}
             onBackups={() => setBackups(true)}
+            onBeside={showBeside}
             onClose={close}
             onDelete={remove}
             onDeleteFolder={askRemoveFolder}
@@ -599,9 +643,11 @@ export function App() {
             onNewFolder={(parent) => setFolderEdit({ parent })}
             onOpen={open}
             onOpenAgain={openNew}
+            onOpenBeside={(session) => openNew(session, active)}
             onSelect={showTab}
             onSettings={shortcuts.settings}
             shortcuts={keys}
+            shownTabs={pair}
             showsKeys={view.kind === "keys"}
             tabs={tabs}
           />
@@ -624,45 +670,59 @@ export function App() {
               sessions={sessions}
             />
           )}
-          {tabs.map(
-            (tab) =>
-              tab.status !== "idle" &&
-              (tab.opened || tab.status !== "failed") && (
-                <TerminalView
-                  active={tab === active}
-                  attempt={tab.attempt}
-                  focusKey={view}
-                  key={tab.id}
-                  monitor={monitor}
-                  onEvent={(event) => onEvent(tab.id, event)}
-                  onMonitor={setMonitor}
-                  onNotice={setNotice}
-                  onReadable={(read) => {
-                    if (read) readers.current.set(tab.id, read)
-                    else readers.current.delete(tab.id)
-                  }}
-                  onSearchEnd={() => setSearching(null)}
-                  saved={tab.session}
-                  searching={searching === tab.id}
-                  settings={settings}
-                />
-              ),
-          )}
-          {active?.status === "idle" && (
-            <Idle
-              key={active.id}
-              onConnect={() => reconnect(active, current(active))}
-              tab={active}
-            />
-          )}
-          {active?.status === "failed" && (
-            <Failure
-              key={active.id}
-              onEdit={() => showForm(current(active))}
-              onRetry={() => reconnect(active, current(active))}
-              tab={active}
-            />
-          )}
+          <div className={active ? "flex min-h-0 flex-1" : "hidden"}>
+            {tabs.map((tab) => (
+              <Pane
+                focused={tab === active}
+                key={tab.id}
+                onAlone={() => {
+                  setSplit(null)
+                  showTab(tab.id)
+                }}
+                onFocus={() => tab !== active && showTab(tab.id)}
+                side={pair?.indexOf(tab.id)}
+                tab={tab}
+                visible={isShown(tab)}
+              >
+                {tab.status !== "idle" &&
+                  (tab.opened || tab.status !== "failed") && (
+                    <TerminalView
+                      active={tab === active}
+                      attempt={tab.attempt}
+                      focusKey={view}
+                      monitor={monitor}
+                      onEvent={(event) => onEvent(tab.id, event)}
+                      onMonitor={setMonitor}
+                      onNotice={setNotice}
+                      onReadable={(read) => {
+                        if (read) readers.current.set(tab.id, read)
+                        else readers.current.delete(tab.id)
+                      }}
+                      onSearchEnd={() => setSearching(null)}
+                      saved={tab.session}
+                      searching={searching === tab.id}
+                      settings={settings}
+                      visible={isShown(tab)}
+                    />
+                  )}
+                {isShown(tab) && tab.status === "idle" && (
+                  <Idle
+                    focused={tab === active}
+                    onConnect={() => reconnect(tab, current(tab))}
+                    tab={tab}
+                  />
+                )}
+                {isShown(tab) && tab.status === "failed" && (
+                  <Failure
+                    focused={tab === active}
+                    onEdit={() => showForm(current(tab))}
+                    onRetry={() => reconnect(tab, current(tab))}
+                    tab={tab}
+                  />
+                )}
+              </Pane>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -818,8 +878,57 @@ export function App() {
 
 const clock = new Intl.DateTimeFormat("fr", { timeStyle: "medium" })
 
+/** La place d'une session à l'écran. Son terminal y reste, même caché. */
+function Pane(props: {
+  tab: Tab
+  visible: boolean
+  focused: boolean
+  /** 0 à gauche, 1 à droite, rien si l'écran n'est pas divisé. */
+  side: number | undefined
+  onFocus: () => void
+  onAlone: () => void
+  children: ReactNode
+}) {
+  const { tab, side } = props
+  const name = displayName(tab.session)
+  return (
+    <section
+      aria-label={name}
+      className={
+        props.visible
+          ? "flex min-w-0 flex-1 basis-0 flex-col data-[side='1']:border-l"
+          : "hidden"
+      }
+      data-side={side}
+      onFocusCapture={props.onFocus}
+      onMouseDownCapture={props.onFocus}
+      style={{ order: side ?? 0 }}
+    >
+      {side !== undefined && (
+        <header
+          className="flex h-7 shrink-0 items-center gap-2 border-b bg-card pr-1 pl-3 text-muted-foreground text-xs data-focused:bg-primary/12 data-focused:text-foreground"
+          data-focused={props.focused || undefined}
+        >
+          <StatusDot tab={tab} />
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <Button
+            aria-label={`N'afficher que ${name}`}
+            onClick={props.onAlone}
+            size="icon-xs"
+            title="N'afficher que cette session"
+            variant="ghost"
+          >
+            <Maximize2Icon />
+          </Button>
+        </header>
+      )}
+      {props.children}
+    </section>
+  )
+}
+
 /** Un onglet du lancement précédent, pas encore reconnecté. */
-function Idle(props: { tab: Tab; onConnect: () => void }) {
+function Idle(props: { tab: Tab; focused: boolean; onConnect: () => void }) {
   return (
     <main className="grid flex-1 place-items-center p-6">
       <div className="flex max-w-lg flex-col items-center gap-4 text-center">
@@ -830,7 +939,7 @@ function Idle(props: { tab: Tab; onConnect: () => void }) {
           Ouverte la dernière fois. JackIn attend ton accord pour s'y
           reconnecter.
         </p>
-        <Button autoFocus onClick={props.onConnect}>
+        <Button autoFocus={props.focused} onClick={props.onConnect}>
           Se connecter
         </Button>
       </div>
@@ -838,10 +947,15 @@ function Idle(props: { tab: Tab; onConnect: () => void }) {
   )
 }
 
-function Failure(props: { tab: Tab; onRetry: () => void; onEdit: () => void }) {
+function Failure(props: {
+  tab: Tab
+  focused: boolean
+  onRetry: () => void
+  onEdit: () => void
+}) {
   const actions = (
     <div className="flex shrink-0 gap-2">
-      <Button autoFocus onClick={props.onRetry}>
+      <Button autoFocus={props.focused} onClick={props.onRetry}>
         Réessayer
       </Button>
       <Button onClick={props.onEdit} variant="outline">

@@ -1599,6 +1599,93 @@ test("les réglages s'appliquent tout de suite et sont retenus", async ({
   await expect(dialog.getByRole("radio", { name: "JackIn" })).toBeChecked()
 })
 
+test("deux sessions s'affichent côte à côte", async ({ page }) => {
+  await openTwo(page)
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  const row = (name: string) =>
+    open.getByRole("button", { name: `Connectée ${name}` })
+  const terminals = page.locator(".xterm:visible")
+  await page.evaluate(() => window.output("affichage de labo"))
+  await expect(terminals).toHaveCount(1)
+
+  await row("web2").click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Afficher à côté" }).click()
+  await expect(terminals).toHaveCount(2)
+  await expect(shown(page)).toContainText("web2")
+  const labo = page.getByRole("region", { name: "labo", exact: true })
+  const web2 = page.getByRole("region", { name: "web2", exact: true })
+  await expect(web2.locator(".xterm-helper-textarea")).toBeFocused()
+  const x = async (pane: typeof labo) => (await pane.boundingBox())?.x ?? 0
+  expect(await x(labo)).toBeLessThan(await x(web2))
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/ecran-divise.png" })
+
+  // Cliquer dans l'autre lui donne le clavier.
+  await labo.locator(".xterm-screen").click()
+  await expect(labo.locator(".xterm-helper-textarea")).toBeFocused()
+  await expect(shown(page)).toContainText("labo")
+
+  // La recherche garde le clavier quand on y revient d'un clic.
+  await page.keyboard.press("Control+Shift+F")
+  await web2.locator(".xterm-screen").click()
+  await expect(web2.locator(".xterm-helper-textarea")).toBeFocused()
+  const field = labo.getByLabel("Rechercher dans le terminal")
+  await field.click()
+  await expect(field).toBeFocused()
+  await expect(shown(page)).toContainText("labo")
+  await page.keyboard.press("Escape")
+
+  // Un autre écran, puis retour : les deux sont toujours là.
+  await page.keyboard.press("Control+Shift+T")
+  await expect(terminals).toHaveCount(0)
+  await row("web2").click()
+  await expect(terminals).toHaveCount(2)
+
+  await web2.getByRole("button", { name: "N'afficher que web2" }).click()
+  await expect(terminals).toHaveCount(1)
+  await expect(shown(page)).toContainText("web2")
+
+  // Le raccourci ouvre une seconde session sur le même serveur, puis réunit l'écran.
+  await page.keyboard.press("Control+Shift+D")
+  await expect(terminals).toHaveCount(2)
+  await expect(open.getByRole("listitem")).toHaveCount(3)
+  await page.keyboard.press("Control+Shift+D")
+  await expect(terminals).toHaveCount(1)
+
+  // Fermer l'une laisse l'autre seule à l'écran.
+  await row("labo").click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Afficher à côté" }).click()
+  await expect(terminals).toHaveCount(2)
+  await page.keyboard.press("Control+Shift+W")
+  await expect(terminals).toHaveCount(1)
+  await expect(shown(page)).toContainText("web2")
+})
+
+test("une question de l'autre côté dit de quel serveur elle vient", async ({
+  page,
+}) => {
+  await openTwo(page)
+  await page.keyboard.press("Control+Shift+D")
+  await expect(page.locator(".xterm:visible")).toHaveCount(2)
+  const [left] = await page.locator(".xterm-screen:visible").all()
+  await left?.click()
+  await expect(shown(page)).toHaveAccessibleName(/Connectée/)
+  await page.evaluate(() =>
+    window.emit({
+      type: "secret",
+      id: 1,
+      label: "Mot de passe",
+      refused: false,
+      canRemember: false,
+    }),
+  )
+  await expect(page.getByRole("dialog")).toBeVisible()
+  // Le dialogue cache le reste aux lecteurs d'écran : pas de recherche par rôle.
+  await expect(
+    page.locator("[aria-current] [aria-label='Réponse attendue']"),
+  ).toBeVisible()
+})
+
 test("un collage de plusieurs lignes demande confirmation", async ({
   page,
 }) => {
