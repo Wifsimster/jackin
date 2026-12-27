@@ -1373,10 +1373,18 @@ test("copier et coller à la souris et au clavier", async ({ page }) => {
   await page.evaluate(() => window.output("erreur fatale ici\r\n$ "))
   await page.waitForTimeout(200)
 
+  // Sélectionner suffit pour copier.
+  const clipboard = () => page.evaluate(() => window.clipboard)
   await select(page, 0, 0, 5)
+  await expect.poll(clipboard).toBe("erreur")
+  // Un simple clic, lui, garde le presse-papiers.
   const middle = await cell(page, 0, 3)
+  await page.mouse.click(middle.x, middle.y)
+  await page.waitForTimeout(100)
+  expect(await clipboard()).toBe("erreur")
+
+  await select(page, 0, 0, 5)
   await page.mouse.click(middle.x, middle.y, { button: "right" })
-  await expect.poll(() => page.evaluate(() => window.clipboard)).toBe("erreur")
   expect(await sent(page)).toBe("")
 
   // Sans sélection, le clic droit colle.

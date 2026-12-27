@@ -44,8 +44,8 @@ Tout est modifiable dans les réglages.
 
 | Geste | Effet |
 |---|---|
-| Clic gauche + glisser | Sélectionne |
-| Double / triple clic | Mot / ligne |
+| Clic gauche + glisser | Sélectionne et copie |
+| Double / triple clic | Sélectionne et copie le mot / la ligne |
 | Ctrl + clic gauche | Ouvre le lien sur le PC |
 | Clic droit | Copie s'il y a une sélection, sinon colle |
 | Maj + clic droit | Menu contextuel |

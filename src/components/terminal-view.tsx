@@ -197,6 +197,29 @@ export function TerminalView({
         { capture: true, signal: abort.signal },
       )
 
+      // Au relâchement, où qu'il ait lieu. Pas `onSelectionChange` : seule une sélection à la souris
+      // doit remplacer le presse-papiers.
+      let selecting = false
+      element.addEventListener(
+        "mousedown",
+        (event) => {
+          selecting = event.button === 0
+        },
+        { capture: true, signal: abort.signal },
+      )
+      window.addEventListener(
+        "mouseup",
+        (event) => {
+          if (event.button !== 0 || !selecting) return
+          selecting = false
+          const text = term.getSelection()
+          // La sélection reste affichée : elle montre ce qui vient d'être copié.
+          if (text.trim())
+            writeClipboard(text).catch((error) => notify(String(error)))
+        },
+        { signal: abort.signal },
+      )
+
       const observer = new ResizeObserver(() => {
         // Masqué, le terminal n'a pas de taille : garder la dernière.
         if (element.clientWidth > 0) fit.fit()
