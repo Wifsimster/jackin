@@ -68,6 +68,7 @@ Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. L
 | Ctrl+Maj+T | Ajouter un serveur |
 | Ctrl+Maj+W | Fermer le serveur affiché |
 | Ctrl+Maj+B | Afficher ou masquer la liste des serveurs |
+| Ctrl+Maj+F | Chercher dans ce que le serveur a affiché |
 
 ![Recherche d'un serveur avec Ctrl+K : les serveurs ouverts, puis ceux qui sont enregistrés](docs/captures/palette.png)
 

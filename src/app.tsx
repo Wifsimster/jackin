@@ -11,7 +11,9 @@ import {
   PanelLeftIcon,
   PlusIcon,
   RotateCwIcon,
+  SaveIcon,
   SearchIcon,
+  TextSearchIcon,
   UnplugIcon,
 } from "lucide-react"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
@@ -50,6 +52,7 @@ import {
   type SessionEvent,
   saveFolder,
   saveSession,
+  saveText,
 } from "@/lib/backend"
 import { afterLoss, planRetry } from "@/lib/retry"
 import {
@@ -68,6 +71,7 @@ import {
   toItem,
 } from "@/lib/sessions"
 import { SHORTCUTS, type Shortcut, useShortcuts } from "@/lib/shortcuts"
+import { outputName } from "@/lib/terminal-text"
 import { useStored } from "@/lib/use-stored"
 
 /** `form` a sa propre clé : en rouvrir un autre repart d'un formulaire neuf. */
@@ -107,6 +111,9 @@ export function App() {
   /** Sessions ouvertes, à retrouver au prochain lancement. */
   const [remembered, setRemembered] = useStored<string[]>("jackin.tabs", [])
   const restored = useRef(false)
+  /** Onglet dans lequel on cherche. */
+  const [searching, setSearching] = useState<number | null>(null)
+  const readers = useRef(new Map<number, () => string>())
   const nextId = useRef(1)
 
   const fail = (reason: unknown) => setNotice(String(reason))
@@ -435,6 +442,16 @@ export function App() {
     new: () => showForm(emptySession),
     close: () => active && close(active.id),
     sidebar: () => setSidebar(!sidebar),
+    search: () => active && setSearching(active.id),
+  }
+  const saveOutput = async (tab: Tab) => {
+    const text = readers.current.get(tab.id)?.()
+    if (!text) return
+    const path = await saveText(
+      outputName(displayName(tab.session), new Date()),
+      text,
+    )
+    if (path) setNotice(`Affichage enregistré dans ${path}`)
   }
   useShortcuts(
     // `data-open` : un dialogue qui finit de se fermer a déjà rendu le clavier.
@@ -466,6 +483,17 @@ export function App() {
       Icon: ArrowUpIcon,
       shortcut: SHORTCUTS.previous,
       run: shortcuts.previous,
+    },
+    active?.opened && {
+      name: "Rechercher dans le terminal",
+      Icon: TextSearchIcon,
+      shortcut: SHORTCUTS.search,
+      run: shortcuts.search,
+    },
+    active?.opened && {
+      name: "Enregistrer l'affichage dans un fichier",
+      Icon: SaveIcon,
+      run: () => void saveOutput(active).catch(fail),
     },
     active?.status === "ended" && {
       name: "Reconnecter",
@@ -577,7 +605,13 @@ export function App() {
                   onEvent={(event) => onEvent(tab.id, event)}
                   onMonitor={setMonitor}
                   onNotice={setNotice}
+                  onReadable={(read) => {
+                    if (read) readers.current.set(tab.id, read)
+                    else readers.current.delete(tab.id)
+                  }}
+                  onSearchEnd={() => setSearching(null)}
                   saved={tab.session}
+                  searching={searching === tab.id}
                 />
               ),
           )}

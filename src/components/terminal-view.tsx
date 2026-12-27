@@ -1,4 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit"
+import { SearchAddon } from "@xterm/addon-search"
 import { Unicode11Addon } from "@xterm/addon-unicode11"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { WebglAddon } from "@xterm/addon-webgl"
@@ -6,6 +7,7 @@ import { type ITheme, Terminal } from "@xterm/xterm"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { MonitorBar, type MonitorSettings } from "@/components/monitor-bar"
 import { PasteDialog } from "@/components/prompts"
+import { SearchBar } from "@/components/search-bar"
 import {
   type MonitorEvent,
   type Reading,
@@ -19,6 +21,7 @@ import { hasFastWebgl } from "@/lib/gpu"
 import { remember } from "@/lib/monitor"
 import { cleanPaste, isMultiline } from "@/lib/paste"
 import { prepareNewShell } from "@/lib/terminal-reset"
+import { readBuffer } from "@/lib/terminal-text"
 import { countDisplayed } from "@/lib/throughput"
 
 const FONT = '"JetBrains Mono Variable"'
@@ -62,6 +65,10 @@ type Props = {
   onMonitor: (settings: MonitorSettings) => void
   onEvent: (event: SessionEvent) => void
   onNotice: (message: string) => void
+  searching: boolean
+  onSearchEnd: () => void
+  /** Reçoit de quoi lire tout l'affichage, tant que le terminal existe. */
+  onReadable: (read: (() => string) | null) => void
 }
 
 export function TerminalView({
@@ -73,10 +80,14 @@ export function TerminalView({
   onMonitor,
   onEvent,
   onNotice,
+  searching,
+  onSearchEnd,
+  onReadable,
 }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>(null)
   const fitted = useRef<FitAddon>(null)
+  const [search] = useState(() => new SearchAddon())
   const connection = useRef<Session>(null)
   /** Un shell a laissé son affichage : à remettre d'aplomb avant le suivant. */
   const used = useRef(false)
@@ -97,6 +108,7 @@ export function TerminalView({
     onEvent(event)
   })
   const notify = useEffectEvent(onNotice)
+  const readable = useEffectEvent(onReadable)
   const begin = useEffectEvent(
     (
       opening: Session,
@@ -153,6 +165,7 @@ export function TerminalView({
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
+      term.loadAddon(search)
       term.loadAddon(new Unicode11Addon())
       term.unicode.activeVersion = "11"
       term.loadAddon(new WebLinksAddon(openLink, { hover, leave }))
@@ -230,10 +243,12 @@ export function TerminalView({
       terminal.current = term
       fitted.current = fit
       setReady(true)
+      readable(() => readBuffer(term.buffer.normal))
       dispose = () => {
         observer.disconnect()
         term.dispose()
         terminal.current = null
+        readable(null)
       }
     }
     void setup()
@@ -242,7 +257,7 @@ export function TerminalView({
       abort.abort()
       dispose()
     }
-  }, [])
+  }, [search])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: chaque tentative ouvre une session
   useEffect(() => {
@@ -318,6 +333,16 @@ export function TerminalView({
         >
           <div className="size-full" ref={container} />
         </div>
+        {searching && ready && (
+          <SearchBar
+            addon={search}
+            onClose={() => {
+              onSearchEnd()
+              terminal.current?.clearSelection()
+              terminal.current?.focus()
+            }}
+          />
+        )}
         {link && (
           <p className="pointer-events-none absolute bottom-0 left-0 z-10 max-w-full truncate rounded-tr-md border-t border-r bg-popover px-2 py-1 text-xs">
             <span className="text-primary">Ctrl+clic</span> {link}

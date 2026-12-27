@@ -90,6 +90,7 @@ fn main() {
             system::write_clipboard,
             system::default_key,
             system::pick_key,
+            system::save_text,
             updates::check_update,
             updates::install_update,
             window_buttons::press_window_button,

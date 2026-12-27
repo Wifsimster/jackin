@@ -33,6 +33,26 @@ pub async fn pick_key(app: AppHandle) -> Option<String> {
     pick(dialog).await
 }
 
+/// Retourne le fichier écrit, `None` si l'utilisateur renonce.
+#[tauri::command]
+pub async fn save_text(
+    app: AppHandle,
+    name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Enregistrer l'affichage")
+        .set_file_name(name)
+        .add_filter("Texte", &["txt", "log"]);
+    let Some(path) = pick_new(dialog).await else {
+        return Ok(None);
+    };
+    std::fs::write(&path, text).map_err(|e| format!("Écriture de {path} impossible : {e}"))?;
+    Ok(Some(path))
+}
+
 pub async fn pick(dialog: FileDialogBuilder<Wry>) -> Option<String> {
     chosen(|answer| dialog.pick_file(answer)).await
 }

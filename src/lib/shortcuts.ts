@@ -11,6 +11,7 @@ export const SHORTCUTS = {
   new: "Ctrl+Maj+T",
   close: "Ctrl+Maj+W",
   sidebar: "Ctrl+Maj+B",
+  search: "Ctrl+Maj+F",
 }
 export type Shortcut = keyof typeof SHORTCUTS
 
