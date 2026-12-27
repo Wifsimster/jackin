@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { setTimeout as sleep } from "node:timers/promises"
 import { chromium } from "@playwright/test"
 
@@ -31,7 +32,8 @@ export async function closedWindow(page) {
     try {
       await fetch("http://127.0.0.1:9222/json/version")
     } catch {
-      return
+      // Tant que l'ancien tourne, un nouveau JackIn lui laisserait la place.
+      if (!execFileSync("tasklist").toString().includes("jackin.exe")) return
     }
   }
   throw new Error("JackIn tourne toujours, 30 s après sa fermeture")

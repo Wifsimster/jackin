@@ -33,6 +33,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Clé d'hôte modifiée | Connexion bloquée, avec les deux empreintes affichées, même si la nouvelle clé est d'un autre type. Une clé `@revoked` est aussi bloquée |
 | Coupures | Serveur muet abandonné après 15 s à la connexion, 120 s à l'authentification ; lien mort détecté en 40 s. Le délai ne court pas pendant une question |
 | Reconnexion | Automatique avec délai croissant ; nouveau shell (tmux recommandé pour garder l'état), même terminal : l'affichage est conservé |
+| Une seule fenêtre | Relancer JackIn ramène celle qui est ouverte : deux instances s'effaceraient leurs sessions |
 | Démarrage | Restaure les onglets sans se reconnecter automatiquement |
 | Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
