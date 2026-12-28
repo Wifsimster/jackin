@@ -43,9 +43,17 @@ Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « S
 
 Vous utilisez déjà `ssh` dans un terminal ? « Importer .ssh/config » reprend vos serveurs, leurs clés et leurs bastions, sans toucher au fichier.
 
-Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », en bas de la barre latérale.
+Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs, SSH et Bureau à distance, et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », en bas de la barre latérale.
 
 ![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)
+
+### Travailler aussi sur des serveurs Windows
+
+Dans le formulaire, choisissez « Bureau à distance » : l'écran du serveur Windows s'ouvre dans JackIn, à côté de vos terminaux, et prend la taille de la place disponible.
+
+- **CyberArk PSM** : le champ « Programme de démarrage » reçoit la commande, par exemple `psm /u utilisateur /a machine /c PSM-RDP`. Cet usage n'a pas encore été essayé sur un vrai PSM.
+- **Touches gardées par Windows** : Ctrl+Alt+Fin envoie Ctrl+Alt+Suppr. Ctrl+K propose aussi la touche Windows.
+- **Pas encore possible** : le copier-coller avec le serveur, le son, les disques partagés, le passage par un bastion ou une passerelle.
 
 ### Ranger ses serveurs à sa façon
 
@@ -123,7 +131,7 @@ graph LR
     D --> F[Vous travaillez]
 ```
 
-La première fois, JackIn vous demande votre accord. Ensuite, il ne vous dérange que si l'empreinte change : il bloque alors la connexion, car un autre serveur pourrait se faire passer pour le vôtre.
+La première fois, JackIn vous demande votre accord. Ensuite, il ne vous dérange que si l'empreinte change : il bloque alors la connexion, car un autre serveur pourrait se faire passer pour le vôtre. Au Bureau à distance, il montre les deux empreintes et vous laisse décider : Windows renouvelle de lui-même son certificat.
 
 ![Demande d'accord à la première connexion à un serveur](docs/captures/confiance.png)
 
@@ -153,7 +161,8 @@ Les nouvelles versions se téléchargent toutes seules, sauf pour la version por
 | Serveurs, dossiers, icônes, recherche et raccourcis clavier | Export et import des réglages | Explorateur de fichiers du serveur |
 | Import depuis MobaXterm, sauvegardes et reconnexion automatique | | Synchronisation entre plusieurs PC |
 | Écran divisé, suivi de la santé du serveur, réglages | | Comptes utilisateurs |
-| Gestion des clés | | Versions Mac et Linux |
+| Gestion des clés | Copier-coller au Bureau à distance | Versions Mac et Linux |
+| Bureau à distance | Bureau à distance par un bastion | |
 | Mises à jour intégrées | Interface en anglais | |
 
 ## Pour l'équipe technique

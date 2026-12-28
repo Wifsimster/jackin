@@ -3,7 +3,7 @@
 État au 2026-12-22. Nom affiché : JackIn ; dépôt et exécutable : `jackin`.
 
 ## Goal
-Une console SSH Windows moderne, sombre et réactive, avec gestion des clés et des connexions, moniteur serveur par session et liens ouverts sur le PC. Usage personnel.
+Une console SSH et Bureau à distance pour Windows, moderne, sombre et réactive, avec gestion des clés et des connexions, moniteur serveur par session et liens ouverts sur le PC. Usage personnel.
 
 ## Deliverable
 Un installeur Windows (NSIS), un paquet MSI et une version portable, produits par GitHub Actions depuis un dépôt privé.
@@ -24,9 +24,13 @@ Un installeur Windows (NSIS), un paquet MSI et une version portable, produits pa
 | Ordre | Une session ou un dossier se glisse à n'importe quelle place, dans n'importe quel dossier. Un dossier jamais rangé à la main reste trié par nom ; dans les autres, les nouveautés vont à la fin |
 | Clavier | Ctrl+K ouvre une palette : sessions ouvertes, sessions enregistrées, actions. Les [raccourcis](#raccourcis) évitent les touches du shell, sauf Ctrl+K |
 | Icônes | Une par session et par dossier, choisie dans une liste fixe : pictogrammes (lucide) et logos d'hyperviseurs, de systèmes et d'équipements (simple-icons), d'une seule couleur. Seul son identifiant est enregistré |
-| MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
+| MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH et RDP, dossiers, clés, bastions. Une session RDP qui passe par une passerelle est écartée et signalée. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié, `Include` et `ProxyJump` compris. Les blocs `Match` sont ignorés ; `ProxyCommand` et les dépôts Git sont écartés et signalés |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
+| Bureau à distance | RDP par [IronRDP](https://github.com/Devolutions/IronRDP), dessiné dans les mêmes volets que les terminaux. Pas de `mstsc` ni de contrôle ActiveX : ils ne se laissent ni placer ni piloter dans une page |
+| Certificat RDP | Vérifié ; s'il n'est pas reconnu, son empreinte est à accepter. Changé, il demande un nouvel accord au lieu de bloquer comme en SSH : Windows renouvelle le sien tous les six mois |
+| Fin d'une session RDP | Reconnexion automatique après une coupure ou un redémarrage du serveur, jamais si un autre poste a repris la session : les deux se la disputeraient |
+| Tester une session RDP | Non proposé : l'essai ouvrirait une session Windows, ou prendrait celle d'un autre poste |
 | Vieux algorithmes | Désactivés, activables serveur par serveur |
 | Clés | Dans `~/.ssh`, au format OpenSSH, utilisables par les autres outils. JackIn n'en écrase et n'en supprime aucune |
 | Installation d'une clé | Déposée dans `authorized_keys` par une session enregistrée, puis vérifiée par une vraie connexion avant de modifier la session |
@@ -102,6 +106,15 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - Seuils à 80 % (orange) et 90 % (rouge). Éléments affichés : réglables dans la barre. Seuils, intervalle et ordre : étape 6.
 - Linux en V1. Un serveur Windows où Git fournit `sh` donne une partie des mesures. Ailleurs, ou si le serveur refuse le canal, la barre se masque sans gêner le terminal.
 
+## Bureau à distance
+- Une session occupe son propre fil : IronRDP ne se laisse pas déplacer d'un fil à l'autre.
+- Rust garde une copie de l'écran et y regroupe les zones modifiées. Deux images au plus voyagent ; la page accuse réception après les avoir dessinées. Un écran caché n'en demande plus.
+- Les images passent par la mémoire partagée de WebView2 : le canal de Tauri plafonne vers 65 Mo/s, soit 6 à 9 images par seconde en 1920×1080, contre 40 à 70. Il sert tant que la mémoire n'est pas prête.
+- Le clavier envoie la touche physique et la disposition de Windows ; le serveur en déduit la lettre. Les raccourcis de JackIn restent à JackIn.
+- `sessions.toml` passe en version 2 dès qu'il contient une session RDP : une JackIn plus ancienne le refuse au lieu de l'ouvrir en SSH.
+- « Programme de démarrage » (`alternate shell`) : vérifié sur xrdp. Windows Server l'ignore sans le rôle Hôte de session Bureau à distance. À confirmer sur un vrai PSM CyberArk.
+- À venir, dans l'ordre : presse-papiers de texte, bastion SSH, passerelle RD Gateway, son et disques.
+
 ## Architecture
 - Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.
 - React : affichage et saisie. Ne reçoit jamais de clé privée.
@@ -110,7 +123,7 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - Journal : un fichier, mis de côté au démarrage au-delà de 1 Mo. Aucun secret ; la CI y cherche la passphrase de test.
 
 ## Budget de performance
-La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windows-e2e.mjs`). Sa machine virtuelle est lente et sans carte graphique : ces valeurs détectent une régression, elles ne disent pas ce que ressent l'utilisateur.
+La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windows-e2e.mjs`, et `scripts/windows-rdp.mjs` pour le Bureau à distance). Sa machine virtuelle est lente et sans carte graphique : ces valeurs détectent une régression, elles ne disent pas ce que ressent l'utilisateur.
 
 | Mesure | CI, 2026-12-22 | Limite |
 |---|---|---|
@@ -118,6 +131,7 @@ La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windo
 | Tout premier démarrage, qui dépend surtout du disque | 6,7 à 26,6 s | 45 s, contre un blocage |
 | Mémoire après connexion, JackIn seul | 36 à 44 Mo | 60 Mo |
 | Mémoire après connexion, avec WebView2 | 378 à 403 Mo | 450 Mo |
+| Mémoire avec un Bureau à distance animé en 1920×1080, avec WebView2 | MESURE_RDP | 700 Mo |
 | Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
 | Ctrl+C pendant l'affichage de 500 Mo | 0,1 s ; processeur occupé exprès, plus d'1 s dans 8 essais sur 100 (36 en 0.6.2) | 5 s |
 
@@ -138,6 +152,7 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 | tauri-plugin-single-instance | 2.5.5 (Rust seul, pas de paquet npm) |
 | tauri-plugin-updater | 2.14.1 |
 | russh | 0.66.2 |
+| ironrdp-client / connector / input / pdu / tls | 0.3.0 / 0.14.0 / 0.10.0 / 0.12.0 / 0.3.2 |
 | tokio | 1.55.0 |
 | serde / serde_json / toml | 1.0.230 / 1.0.157 / 1.2.3 |
 | keyring-core / windows-native-keyring-store | 1.1.0 / 1.1.0 |

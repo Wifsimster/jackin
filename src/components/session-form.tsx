@@ -5,7 +5,9 @@ import {
   FolderOpenIcon,
   KeyRoundIcon,
   LockIcon,
+  MonitorIcon,
   PlusIcon,
+  SquareTerminalIcon,
   UsersIcon,
   XIcon,
 } from "lucide-react"
@@ -14,6 +16,7 @@ import { ErrorMessage } from "@/components/error-message"
 import { IconPicker } from "@/components/item-icon"
 import { usePrompts } from "@/components/prompts"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
@@ -34,6 +37,7 @@ import {
   fromDraft,
   type HopDraft,
   joinFolder,
+  switchProtocol,
   toDraft,
 } from "@/lib/sessions"
 
@@ -41,6 +45,11 @@ const KINDS = [
   ["key", "Clé", KeyRoundIcon],
   ["password", "Mot de passe", LockIcon],
   ["agent", "Agent SSH", UsersIcon],
+] as const
+
+const PROTOCOLS = [
+  ["ssh", "Terminal SSH", SquareTerminalIcon],
+  ["rdp", "Bureau à distance", MonitorIcon],
 ] as const
 
 export function SessionForm(props: {
@@ -155,6 +164,24 @@ export function SessionForm(props: {
           </p>
         </header>
 
+        <RadioGroup
+          aria-label="Type de session"
+          onValueChange={(type) => set(switchProtocol(draft, type === "rdp"))}
+          render={<SegmentedControl className="w-full" />}
+          value={draft.isRdp ? "rdp" : "ssh"}
+        >
+          {PROTOCOLS.map(([value, label, Icon]) => (
+            <SegmentedControlItem
+              className="flex-1"
+              key={value}
+              render={<Radio.Root value={value} />}
+            >
+              <Icon />
+              {label}
+            </SegmentedControlItem>
+          ))}
+        </RadioGroup>
+
         <div className="grid grid-cols-[1fr_6rem] gap-3">
           <Field>
             <FieldLabel>Serveur</FieldLabel>
@@ -184,43 +211,77 @@ export function SessionForm(props: {
             autoComplete="off"
             name="user"
             onChange={(e) => set({ user: e.target.value })}
+            placeholder={draft.isRdp ? "bob ou DOMAINE\\bob" : undefined}
             spellCheck={false}
             value={draft.user}
           />
         </Field>
 
-        <div className="flex flex-col gap-3">
-          <RadioGroup
-            aria-label="Authentification"
-            onValueChange={(kind) => set({ kind: kind as Auth["kind"] })}
-            render={<SegmentedControl className="w-full" />}
-            value={draft.kind}
-          >
-            {KINDS.map(([value, label, Icon]) => (
-              <SegmentedControlItem
-                className="flex-1"
-                key={value}
-                render={<Radio.Root value={value} />}
-              >
-                <Icon />
-                {label}
-              </SegmentedControlItem>
-            ))}
-          </RadioGroup>
-          {draft.kind === "key" && (
-            <KeyField
-              label="Clé privée"
-              onChange={(path) => set({ keyPath: path })}
-              value={draft.keyPath}
-            />
-          )}
-        </div>
+        {draft.isRdp ? (
+          <>
+            <Field>
+              <FieldLabel>Programme de démarrage</FieldLabel>
+              <Input
+                autoComplete="off"
+                name="program"
+                onChange={(e) => set({ program: e.target.value })}
+                placeholder="Facultatif, à la place du bureau"
+                spellCheck={false}
+                value={draft.program}
+              />
+              <p className="text-muted-foreground text-xs">
+                Pour CyberArk PSM : psm /u utilisateur /a machine /c PSM-RDP
+              </p>
+            </Field>
+            <div className="flex flex-col gap-1">
+              {/* biome-ignore lint/a11y/noLabelWithoutControl: la case est dans le libellé */}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={draft.nla}
+                  onCheckedChange={(nla) => set({ nla })}
+                />
+                S'authentifier avant l'ouverture de l'écran (NLA)
+              </label>
+              <p className="pl-6 text-muted-foreground text-xs">
+                À décocher seulement si le serveur le demande, comme certains
+                PSM.
+              </p>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <RadioGroup
+              aria-label="Authentification"
+              onValueChange={(kind) => set({ kind: kind as Auth["kind"] })}
+              render={<SegmentedControl className="w-full" />}
+              value={draft.kind}
+            >
+              {KINDS.map(([value, label, Icon]) => (
+                <SegmentedControlItem
+                  className="flex-1"
+                  key={value}
+                  render={<Radio.Root value={value} />}
+                >
+                  <Icon />
+                  {label}
+                </SegmentedControlItem>
+              ))}
+            </RadioGroup>
+            {draft.kind === "key" && (
+              <KeyField
+                label="Clé privée"
+                onChange={(path) => set({ keyPath: path })}
+                value={draft.keyPath}
+              />
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div className="flex items-end gap-2">
             <IconPicker
               icon={draft.icon}
-              kind="server"
+              kind={draft.isRdp ? "monitor" : "server"}
               onChange={(icon) => set({ icon })}
             />
             <Field className="flex-1">
@@ -257,77 +318,79 @@ export function SessionForm(props: {
             <option key={path} value={path} />
           ))}
         </datalist>
-        <section aria-label="Bastions" className="flex flex-col gap-2">
-          {draft.jumps.map((jump, index) => (
-            <div
-              className="flex flex-col gap-2 rounded-lg border p-3"
-              // biome-ignore lint/suspicious/noArrayIndexKey: champs contrôlés, l'ordre fait l'identité
-              key={index}
-            >
-              <div className="flex items-end gap-2">
-                <Field className="flex-1">
-                  <FieldLabel>Bastion {index + 1}</FieldLabel>
-                  <Input
-                    autoComplete="off"
+        {!draft.isRdp && (
+          <section aria-label="Bastions" className="flex flex-col gap-2">
+            {draft.jumps.map((jump, index) => (
+              <div
+                className="flex flex-col gap-2 rounded-lg border p-3"
+                // biome-ignore lint/suspicious/noArrayIndexKey: champs contrôlés, l'ordre fait l'identité
+                key={index}
+              >
+                <div className="flex items-end gap-2">
+                  <Field className="flex-1">
+                    <FieldLabel>Bastion {index + 1}</FieldLabel>
+                    <Input
+                      autoComplete="off"
+                      onChange={(e) =>
+                        setJump(index, { address: e.target.value })
+                      }
+                      placeholder="bob@bastion:22"
+                      spellCheck={false}
+                      value={jump.address}
+                    />
+                  </Field>
+                  <select
+                    aria-label={`Authentification du bastion ${index + 1}`}
+                    className="h-8 rounded-lg border border-input bg-popover px-2 text-sm outline-none focus-visible:border-ring"
                     onChange={(e) =>
-                      setJump(index, { address: e.target.value })
+                      setJump(index, { kind: e.target.value as Auth["kind"] })
                     }
-                    placeholder="bob@bastion:22"
-                    spellCheck={false}
-                    value={jump.address}
+                    value={jump.kind}
+                  >
+                    {KINDS.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    aria-label={`Retirer le bastion ${index + 1}`}
+                    onClick={() =>
+                      set({ jumps: draft.jumps.filter((_, i) => i !== index) })
+                    }
+                    size="icon"
+                    variant="ghost"
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+                {jump.kind === "key" && (
+                  <KeyField
+                    label={`Clé du bastion ${index + 1}`}
+                    onChange={(path) => setJump(index, { keyPath: path })}
+                    value={jump.keyPath}
                   />
-                </Field>
-                <select
-                  aria-label={`Authentification du bastion ${index + 1}`}
-                  className="h-8 rounded-lg border border-input bg-popover px-2 text-sm outline-none focus-visible:border-ring"
-                  onChange={(e) =>
-                    setJump(index, { kind: e.target.value as Auth["kind"] })
-                  }
-                  value={jump.kind}
-                >
-                  {KINDS.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  aria-label={`Retirer le bastion ${index + 1}`}
-                  onClick={() =>
-                    set({ jumps: draft.jumps.filter((_, i) => i !== index) })
-                  }
-                  size="icon"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
+                )}
               </div>
-              {jump.kind === "key" && (
-                <KeyField
-                  label={`Clé du bastion ${index + 1}`}
-                  onChange={(path) => setJump(index, { keyPath: path })}
-                  value={jump.keyPath}
-                />
-              )}
-            </div>
-          ))}
-          <Button
-            className="self-start"
-            onClick={() =>
-              set({
-                jumps: [
-                  ...draft.jumps,
-                  { address: "", kind: draft.kind, keyPath: draft.keyPath },
-                ],
-              })
-            }
-            size="sm"
-            variant="ghost"
-          >
-            <PlusIcon />
-            Passer par un bastion
-          </Button>
-        </section>
+            ))}
+            <Button
+              className="self-start"
+              onClick={() =>
+                set({
+                  jumps: [
+                    ...draft.jumps,
+                    { address: "", kind: draft.kind, keyPath: draft.keyPath },
+                  ],
+                })
+              }
+              size="sm"
+              variant="ghost"
+            >
+              <PlusIcon />
+              Passer par un bastion
+            </Button>
+          </section>
+        )}
 
         {error && <ErrorMessage>{error}</ErrorMessage>}
         {test === "passed" && (
@@ -340,15 +403,18 @@ export function SessionForm(props: {
           </p>
         )}
         <div className="flex gap-2">
-          <Button
-            loading={test === "running"}
-            onClick={runTest}
-            size="lg"
-            title="Vérifier la connexion sans enregistrer"
-            variant="outline"
-          >
-            Tester
-          </Button>
+          {/* Au Bureau à distance, essayer ouvrirait une session, ou reprendrait celle d'un autre poste. */}
+          {!draft.isRdp && (
+            <Button
+              loading={test === "running"}
+              onClick={runTest}
+              size="lg"
+              title="Vérifier la connexion sans enregistrer"
+              variant="outline"
+            >
+              Tester
+            </Button>
+          )}
           <Button onClick={() => save(false)} size="lg" variant="outline">
             Enregistrer
           </Button>

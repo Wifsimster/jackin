@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 import { type ReactNode, useLayoutEffect, useState } from "react"
-import { ItemIcon } from "@/components/item-icon"
+import { ItemIcon, sessionKind } from "@/components/item-icon"
 import { StatusDot, type Tab } from "@/components/status"
 import {
   Command,
@@ -75,7 +75,7 @@ export function Palette(props: {
         icon: (
           <>
             <StatusDot tab={tab} />
-            <ItemIcon icon={tab.session.icon} kind="server" />
+            <ItemIcon icon={tab.session.icon} kind={sessionKind(tab.session)} />
           </>
         ),
         shortcut: numberShortcut(index),
@@ -89,7 +89,7 @@ export function Palette(props: {
         .map((session) => ({
           ...describe(session),
           key: session.id,
-          icon: <ItemIcon icon={session.icon} kind="server" />,
+          icon: <ItemIcon icon={session.icon} kind={sessionKind(session)} />,
           run: () => props.onOpen(session),
         })),
     },

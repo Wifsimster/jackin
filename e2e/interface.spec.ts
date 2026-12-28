@@ -7,6 +7,8 @@ declare global {
     clipboard: string
     output: (text: string) => void
     emit: (event: unknown) => void
+    /** Peint un rectangle d'une couleur sur le Bureau à distance. */
+    paint: (size: number[], area: number[], color: number[]) => void
     /** Un événement de Rust destiné à toute la fenêtre. */
     fire: (event: string, payload: unknown) => void
     maximized: boolean
@@ -97,6 +99,15 @@ async function fakeBackend(page: Page) {
             (args.output as FakeChannel).onmessage(
               new TextEncoder().encode(text).buffer,
             )
+          window.emit = (event) => (args.events as FakeChannel).onmessage(event)
+          return null
+        case "start_screen":
+          window.paint = (size, [x, y, w, h], color) => {
+            const tile = new Uint8Array(12 + w * h * 4)
+            new Uint16Array(tile.buffer, 0, 6).set([...size, x, y, w, h])
+            for (let i = 12; i < tile.length; i += 4) tile.set(color, i)
+            ;(args.output as FakeChannel).onmessage(tile.buffer)
+          }
           window.emit = (event) => (args.events as FakeChannel).onmessage(event)
           return null
         case "plugin:event|listen":
@@ -317,10 +328,17 @@ async function fakeBackend(page: Page) {
     })
   })
   await page.route("http://input.localhost/*", async (route) => {
+    const id = route.request().url().split("/").at(-1)
     const data = route.request().postData() ?? ""
+    const bytes = [...(route.request().postDataBuffer() ?? [])]
     await page.evaluate(
-      (data) => window.calls.push({ command: "input", args: { data } }),
-      data,
+      (args) => {
+        const isScreen = window.calls.some(
+          (c) => c.command === "start_screen" && c.args.id === args.id,
+        )
+        window.calls.push({ command: isScreen ? "gestures" : "input", args })
+      },
+      { id, data, bytes },
     )
     await route.fulfill()
   })
@@ -2395,4 +2413,211 @@ test.describe("animation de lancement", () => {
     await expect(splash).not.toBeAttached()
     await expect(page.getByRole("navigation")).toBeHidden()
   })
+})
+
+/** Gestes reçus par le Bureau à distance : genre, puis trois valeurs. */
+const gestures = (page: Page) =>
+  page.evaluate(() => {
+    const bytes = window.calls
+      .filter((c) => c.command === "gestures")
+      .flatMap((c) => c.args.bytes as number[])
+    const values = [...new Uint16Array(Uint8Array.from(bytes).buffer)]
+    return Array.from({ length: values.length / 4 }, (_, i) =>
+      values.slice(i * 4, i * 4 + 4).join(" "),
+    )
+  })
+
+async function openDesktop(page: Page) {
+  await fakeBackend(page)
+  await page.getByRole("radio", { name: "Bureau à distance" }).click()
+  await page.getByLabel("Serveur").fill("win")
+  await page.getByLabel("Utilisateur").fill("CORP\\bob")
+  await page.getByLabel("Nom", { exact: true }).fill("compta")
+}
+
+test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
+  page,
+}) => {
+  await openDesktop(page)
+  // Rien de ce qui ne vaut qu'en SSH.
+  await expect(page.getByRole("button", { name: "Tester" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /bastion/ })).toHaveCount(0)
+  await expect(page.getByLabel("Port")).toHaveValue("3389")
+  await page
+    .getByLabel("Programme de démarrage")
+    .fill("psm /u root /a db /c PSM-SSH")
+  await page.getByRole("checkbox", { name: /NLA/ }).click()
+  await page.screenshot({ path: "test-results/formulaire-rdp.png" })
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.waitForFunction(() => "paint" in window)
+  const start = await page.evaluate(
+    () => window.calls.find((c) => c.command === "start_screen")?.args,
+  )
+  expect(start?.session).toMatchObject({
+    name: "compta",
+    host: "win",
+    port: 3389,
+    user: "CORP\\bob",
+    auth: { kind: "password" },
+    jumps: [],
+    rdp: { nla: false, program: "psm /u root /a db /c PSM-SSH" },
+  })
+  const screen = page.getByTestId("screen")
+  const area = await screen.locator("..").boundingBox()
+  const size = start?.size as { width: number; height: number; scale: number }
+  expect(size.width % 2).toBe(0)
+  expect(Math.abs(size.width - (area?.width ?? 0))).toBeLessThan(2)
+  expect(size.scale).toBe(100)
+
+  await page.evaluate(() =>
+    window.emit({
+      type: "certificate",
+      id: 3,
+      host: "win",
+      port: 3389,
+      fingerprint: "AA:BB:CC",
+      known: null,
+    }),
+  )
+  await expect(page.getByText("AA:BB:CC")).toBeVisible()
+  await page.getByRole("button", { name: "Faire confiance" }).click()
+  // Changé depuis : l'ancienne empreinte s'affiche aussi.
+  await page.evaluate(() =>
+    window.emit({
+      type: "certificate",
+      id: 4,
+      host: "win",
+      port: 3389,
+      fingerprint: "DD:EE:FF",
+      known: "AA:BB:CC",
+    }),
+  )
+  await expect(page.getByText("a changé")).toBeVisible()
+  await expect(page.getByText("AA:BB:CC")).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/certificat.png" })
+  await page.getByRole("button", { name: "Accepter le nouveau" }).click()
+  expect(await answers(page)).toEqual([
+    { id: 3, answers: [], remember: false },
+    { id: 4, answers: [], remember: false },
+  ])
+
+  await page.evaluate(({ width, height }) => {
+    window.emit({ type: "connected" })
+    window.paint([width, height], [0, 0, width, height], [0, 90, 158, 255])
+    window.paint([width, height], [100, 50, 20, 10], [255, 0, 0, 255])
+  }, size)
+  const pixel = (x: number, y: number) =>
+    screen.evaluate(
+      (canvas, [x, y]) => [
+        ...((canvas as HTMLCanvasElement)
+          .getContext("2d")
+          ?.getImageData(x, y, 1, 1).data ?? []),
+      ],
+      [x, y],
+    )
+  await expect.poll(() => pixel(110, 55)).toEqual([255, 0, 0, 255])
+  expect(await pixel(99, 55)).toEqual([0, 90, 158, 255])
+  await page.screenshot({ path: "test-results/bureau.png" })
+  // Chaque image dessinée en laisse partir une autre.
+  await expect
+    .poll(async () => (await gestures(page)).filter((g) => g === "0 0 0 0"))
+    .toHaveLength(2)
+
+  // Le moniteur et la recherche ne valent que pour un terminal.
+  await page.keyboard.press("Control+Shift+F")
+  await expect(page.getByLabel("Rechercher dans le terminal")).toHaveCount(0)
+})
+
+test("la souris et le clavier vont au Bureau à distance", async ({ page }) => {
+  await openDesktop(page)
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.waitForFunction(() => "paint" in window)
+  const screen = page.getByTestId("screen")
+  await page.evaluate(() => {
+    const start = window.calls.find((c) => c.command === "start_screen")
+    const size = start?.args.size as { width: number; height: number }
+    window.emit({ type: "connected" })
+    window.paint(
+      [size.width, size.height],
+      [0, 0, size.width, size.height],
+      [0, 0, 0, 255],
+    )
+  })
+  await expect(screen).toBeFocused()
+  await screen.click({ position: { x: 30, y: 40 } })
+  // La touche physique : le serveur lui donne sa lettre selon la disposition du PC.
+  await page.keyboard.press("KeyQ")
+  // F5 et Ctrl+F ne rechargent ni ne cherchent dans la page.
+  await page.keyboard.press("F5")
+  await page.mouse.wheel(0, 120)
+  await expect
+    .poll(() => gestures(page))
+    .toEqual(
+      expect.arrayContaining([
+        "2 30 40 0",
+        "3 0 1 0",
+        "3 0 0 0",
+        "7 0 0 0",
+        "1 16 1 0",
+        "1 16 0 0",
+        "1 63 1 0",
+        // -120 sur seize bits.
+        "4 65416 1 0",
+      ]),
+    )
+
+  // Windows garde Ctrl+Alt+Suppr : Ctrl+Alt+Fin ou la palette l'envoient.
+  const cad = async () =>
+    (await gestures(page)).filter((g) => g === "1 57427 1 0").length
+  await page.keyboard.press("Control+Alt+End")
+  await expect.poll(cad).toBe(1)
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("suppr")
+  await page.keyboard.press("Enter")
+  await expect.poll(cad).toBe(2)
+  await expect(screen).toBeFocused()
+  // En partant dans la palette, le clavier a relâché Ctrl.
+  expect(await gestures(page)).toContain("5 0 0 0")
+})
+
+test("un Bureau à distance partage l'écran, puis dit pourquoi il se ferme", async ({
+  page,
+}) => {
+  await openDesktop(page)
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  await page.waitForFunction(() => "paint" in window)
+  await page.evaluate(() => {
+    window.emit({ type: "connected" })
+    window.paint([800, 600], [0, 0, 800, 600], [0, 90, 158, 255])
+  })
+  const desktops = page.getByRole("region", { name: "compta", exact: true })
+  await page.keyboard.press("Control+Shift+D")
+  await expect(desktops).toHaveCount(2)
+  // Le premier prend la moitié de la place.
+  await expect
+    .poll(async () =>
+      (await gestures(page)).some((g) => /^6 \d+ \d+ 100$/.test(g)),
+    )
+    .toBe(true)
+  await page.evaluate(() =>
+    window.emit({
+      type: "closed",
+      status: null,
+      lost: false,
+      message: "Session reprise depuis un autre poste",
+    }),
+  )
+  await expect(
+    page.getByRole("contentinfo").getByText("depuis un autre poste"),
+  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Reconnecter" })).toBeVisible()
+
+  // Fermée, elle se ferme aussi dans Rust.
+  await page.getByRole("button", { name: "Fermer", exact: true }).click()
+  await expect(desktops).toHaveCount(1)
+  const ended = await page.evaluate(
+    () => window.calls.filter((c) => c.command === "end_screen").length,
+  )
+  expect(ended).toBe(1)
 })

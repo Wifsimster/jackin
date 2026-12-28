@@ -18,7 +18,8 @@ pub use backups::{Backup, Reason};
 pub use mobaxterm::{Imported, parse as parse_mobaxterm};
 pub use ssh_config::read as read_ssh_config;
 
-const VERSION: u32 = 1;
+/// Une JackIn qui ne connaît que la 1 ouvrirait une session RDP en SSH, puis perdrait ses réglages.
+const VERSION: u32 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -52,6 +53,16 @@ pub struct Hop {
     pub auth: Auth,
 }
 
+/// Ce qu'une session du Bureau à distance a de plus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rdp {
+    /// Le serveur vérifie le mot de passe avant d'ouvrir l'écran.
+    pub nla: bool,
+    /// Lancé à la place du bureau ; vide pour le bureau.
+    #[serde(default)]
+    pub program: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedSession {
     /// Vide pour une session pas encore enregistrée.
@@ -72,6 +83,9 @@ pub struct SavedSession {
     pub target: Hop,
     #[serde(default)]
     pub jumps: Vec<Hop>,
+    /// Absent pour une session SSH.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rdp: Option<Rdp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +117,12 @@ pub(crate) struct File {
 }
 
 impl File {
+    /// Sans session RDP, le fichier reste lisible par les versions précédentes.
+    fn stamp(&mut self) {
+        let is_first = self.sessions.iter().all(|s| s.rdp.is_none());
+        self.version = if is_first { 1 } else { VERSION };
+    }
+
     /// Chaque dossier cité par une session existe une seule fois, avec ses parents.
     fn complete(&mut self) {
         let folders = self.folders.iter().map(|f| &f.path);
@@ -226,10 +246,8 @@ impl Store {
 
     /// Écrit les sessions et les dossiers dans un fichier que `import_file` relit. Sans secret.
     pub fn export(&self, path: &Path) -> Result<(), Error> {
-        let file = File {
-            version: VERSION,
-            ..self.file.clone()
-        };
+        let mut file = self.file.clone();
+        file.stamp();
         write_new(path, &toml::to_string_pretty(&file)?).map_err(|source| Error::Io {
             path: path.display().to_string(),
             source,
@@ -405,7 +423,7 @@ impl Store {
     /// La mémoire ne change que si le disque a suivi, et rien n'est remplacé sans copie.
     fn replace_after(&mut self, reason: Reason, mut file: File) -> Result<(), Error> {
         Backups::beside(&self.path).keep(&self.file, reason)?;
-        file.version = VERSION;
+        file.stamp();
         file.complete();
         write(&self.path, &toml::to_string_pretty(&file)?).map_err(|source| Error::Io {
             path: self.path.display().to_string(),
@@ -425,7 +443,11 @@ fn new_id() -> String {
 }
 
 fn same(a: &SavedSession, b: &SavedSession) -> bool {
-    a.name == b.name && a.folder == b.folder && a.target == b.target && a.jumps == b.jumps
+    a.name == b.name
+        && a.folder == b.folder
+        && a.target == b.target
+        && a.jumps == b.jumps
+        && a.rdp == b.rdp
 }
 
 /// `None` si le fichier n'existe pas.
@@ -543,7 +565,32 @@ mod tests {
                 user: "bob".into(),
                 auth: Auth::Agent,
             }],
+            rdp: None,
         }
+    }
+
+    #[test]
+    fn only_rdp_sessions_raise_the_file_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.toml");
+        let mut store = Store::open(path.clone()).unwrap();
+        store.save(session("web", "10.0.0.12")).unwrap();
+        let text = || fs::read_to_string(&path).unwrap();
+        assert!(text().starts_with("version = 1\n") && !text().contains("rdp"));
+
+        let desktop = SavedSession {
+            rdp: Some(Rdp {
+                nla: false,
+                program: "psm /u bob /a win /c PSM-RDP".into(),
+            }),
+            jumps: Vec::new(),
+            ..session("bureau", "10.0.0.13")
+        };
+        let saved = store.save(desktop).unwrap();
+        assert!(text().starts_with("version = 2\n"));
+        assert_eq!(Store::open(path.clone()).unwrap().sessions()[1], saved);
+        store.delete(&saved.id).unwrap();
+        assert!(text().starts_with("version = 1\n"));
     }
 
     #[test]
@@ -819,7 +866,7 @@ mod tests {
             Store::open(path.clone()),
             Err(Error::Corrupt { .. })
         ));
-        fs::write(&path, "version = 2\nautre = true").unwrap();
+        fs::write(&path, "version = 3\nautre = true").unwrap();
         assert!(matches!(Store::open(path), Err(Error::TooRecent(_))));
     }
 }

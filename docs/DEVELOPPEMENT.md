@@ -1,6 +1,6 @@
 # Développer JackIn
 
-Console SSH pour Windows : Rust (Tauri 2, russh), React, coss ui, xterm.js.
+Console SSH et Bureau à distance pour Windows : Rust (Tauri 2, russh, IronRDP), React, coss ui, xterm.js.
 
 - [Plan et décisions](PLAN.md)
 - Installeurs : [jackin-releases](https://github.com/DamienBattistella/jackin-releases/releases/latest), public, et en copie dans les releases de ce dépôt
@@ -10,6 +10,7 @@ Console SSH pour Windows : Rust (Tauri 2, russh), React, coss ui, xterm.js.
 | Dossier | Rôle |
 |---|---|
 | `crates/jackin-core` | SSH, authentification, clés, tunnels, liens, moniteur du serveur. Sans interface, testable partout |
+| `crates/jackin-rdp` | Bureau à distance : connexion, certificats acceptés, images et gestes. Sans interface |
 | `crates/jackin-store` | Sessions enregistrées, import MobaXterm |
 | `src-tauri` | Fenêtre, commandes, mises à jour |
 | `src` | Interface React |
@@ -24,7 +25,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | `npm run check` | Format, lint et types |
 | `npm test`, `npm run e2e` | Tests de l'interface |
 | `node scripts/icons.mjs` | Régénère les icônes depuis `src-tauri/icons/logo.svg` et `public/favicon.svg` (petites tailles) |
-| `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux |
+| `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux, du RDP et des sessions |
 | `cargo clippy -p jackin` | Analyse de l'application, après `npm run build` |
 
 ## Données sur le PC
@@ -33,11 +34,12 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 |---|---|
 | Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak`, copies datées dans `sauvegardes` |
 | Clés | `%USERPROFILE%\.ssh`, au format OpenSSH |
+| Certificats RDP acceptés | `%APPDATA%\dev.jackin.app\certificats-rdp.txt`, un serveur par ligne ; effacer une ligne le fait redemander |
 | Mots de passe et passphrases retenus | Gestionnaire d'identification Windows, service « JackIn » |
 
 ## Publier une version
 
-Rien à lancer : fusionner dans `main` suffit. Une fois la CI réussie (elle installe JackIn sous Windows, le pilote et vérifie le [budget de performance](PLAN.md#budget-de-performance)), `publication.yml` signe les installeurs qu'elle a testés (NSIS et MSI). [semantic-release](https://semantic-release.gitbook.io) les publie, avec la version portable, ensuite dans `jackin-releases`, puis dans les releases de ce dépôt.
+Rien à lancer : fusionner dans `main` suffit. Une fois la CI réussie (elle installe JackIn sous Windows, le pilote, ouvre un vrai Bureau à distance et vérifie le [budget de performance](PLAN.md#budget-de-performance)), `publication.yml` signe les installeurs qu'elle a testés (NSIS et MSI). [semantic-release](https://semantic-release.gitbook.io) les publie, avec la version portable, ensuite dans `jackin-releases`, puis dans les releases de ce dépôt.
 
 Le titre du commit décide de la suite, sous la forme `type(zone): description` :
 
