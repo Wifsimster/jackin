@@ -85,6 +85,7 @@ fn main() {
             library::import_ssh_config,
             rdp::start_screen,
             rdp::end_screen,
+            rdp::offer_clipboard,
             sessions::start_session,
             sessions::test_session,
             sessions::answer_prompt,

@@ -53,7 +53,8 @@ Dans le formulaire, choisissez « Bureau à distance » : l'écran du serveur Wi
 
 - **CyberArk PSM** : le champ « Programme de démarrage » reçoit la commande, par exemple `psm /u utilisateur /a machine /c PSM-RDP`. Cet usage n'a pas encore été essayé sur un vrai PSM.
 - **Touches gardées par Windows** : Ctrl+Alt+Fin envoie Ctrl+Alt+Suppr. Ctrl+K propose aussi la touche Windows.
-- **Pas encore possible** : le copier-coller avec le serveur, le son, les disques partagés, le passage par un bastion ou une passerelle.
+- **Copier-coller** : le texte copié passe d'un côté à l'autre. Le serveur peut lire le texte que vous avez copié quand vous revenez sur son écran ; pour l'éviter, décochez « Partager le presse-papiers » dans la session.
+- **Pas encore possible** : copier des images ou des fichiers, le son, les disques partagés, le passage par un bastion ou une passerelle.
 
 ### Ranger ses serveurs à sa façon
 
@@ -161,9 +162,9 @@ Les nouvelles versions se téléchargent toutes seules, sauf pour la version por
 | Serveurs, dossiers, icônes, recherche et raccourcis clavier | Export et import des réglages | Explorateur de fichiers du serveur |
 | Import depuis MobaXterm, sauvegardes et reconnexion automatique | | Synchronisation entre plusieurs PC |
 | Écran divisé, suivi de la santé du serveur, réglages | | Comptes utilisateurs |
-| Gestion des clés | Copier-coller au Bureau à distance | Versions Mac et Linux |
-| Bureau à distance | Bureau à distance par un bastion | |
-| Mises à jour intégrées | Interface en anglais | |
+| Gestion des clés | Bureau à distance par un bastion | Versions Mac et Linux |
+| Bureau à distance | Interface en anglais | |
+| Mises à jour intégrées | | |
 
 ## Pour l'équipe technique
 

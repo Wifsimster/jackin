@@ -66,6 +66,7 @@ export function ScreenView({
     on("mouseup", (event, screen) => screen.button(event, false))
     on("wheel", (event, screen) => screen.wheel(event))
     on("contextmenu", () => {})
+    on("focus", (_, screen) => screen.offerClipboard())
     on("blur", (_, screen) => screen.release())
     const observer = new ResizeObserver(() => screen.current?.fit())
     observer.observe(area)

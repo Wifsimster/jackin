@@ -113,7 +113,8 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - Le clavier envoie la touche physique et la disposition de Windows ; le serveur en déduit la lettre. Les raccourcis de JackIn restent à JackIn.
 - `sessions.toml` passe en version 2 dès qu'il contient une session RDP : une JackIn plus ancienne le refuse au lieu de l'ouvrir en SSH.
 - « Programme de démarrage » (`alternate shell`) : vérifié sur xrdp. Windows Server l'ignore sans le rôle Hôte de session Bureau à distance. À confirmer sur un vrai PSM CyberArk.
-- À venir, dans l'ordre : presse-papiers de texte, bastion SSH, passerelle RD Gateway, son et disques.
+- Presse-papiers : du texte seulement. Celui de ce PC est lu quand l'écran distant prend le clavier, et le serveur ne voit pas ce qui se copie ensuite ailleurs. Ce qui est copié là-bas arrive tout de suite. Le module natif d'IronRDP demanderait une fenêtre et sa boucle de messages par session. Réglage par session, actif par défaut comme dans le client de Windows.
+- À venir, dans l'ordre : bastion SSH, passerelle RD Gateway, son et disques.
 
 ## Architecture
 - Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.
