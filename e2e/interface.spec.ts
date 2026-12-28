@@ -923,6 +923,19 @@ test("créer, renommer, déplacer et supprimer des dossiers", async ({
   await page.getByRole("gridcell", { name: "Base de données" }).click()
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
   await expect(button(/^web2/).locator(".lucide-database")).toBeVisible()
+  // Les logos se choisissent comme les autres icônes.
+  await icon.click()
+  await expect(page.getByLabel("Rechercher une icône")).toBeFocused()
+  await page.keyboard.type("hyperviseur")
+  await expect(page.getByLabel("Rechercher une icône")).toHaveValue(
+    "hyperviseur",
+  )
+  await expect(page.getByRole("gridcell", { name: /^VMware/ })).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: "test-results/logos.png" })
+  await page.getByRole("gridcell", { name: /^Proxmox/ }).click()
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
+  await expect(button(/^web2/).locator(".logo-proxmox")).toBeVisible()
   const paths = await page.evaluate(() =>
     window.folders.map((f) => f.path.join("/")).sort(),
   )

@@ -22,7 +22,7 @@ Un installeur Windows (NSIS) produit par GitHub Actions depuis un dépôt privé
 | Dossiers | Se créent, se renomment, se déplacent et se suppriment ; un dossier vide reste. En supprimer un propose de garder son contenu |
 | Ordre | Une session ou un dossier se glisse à n'importe quelle place, dans n'importe quel dossier. Un dossier jamais rangé à la main reste trié par nom ; dans les autres, les nouveautés vont à la fin |
 | Clavier | Ctrl+K ouvre une palette : sessions ouvertes, sessions enregistrées, actions. Les [raccourcis](#raccourcis) évitent les touches du shell, sauf Ctrl+K |
-| Icônes | Une par session et par dossier, choisie dans une liste fixe. Seul son identifiant est enregistré |
+| Icônes | Une par session et par dossier, choisie dans une liste fixe : pictogrammes (lucide) et logos d'hyperviseurs, de systèmes et d'équipements (simple-icons), d'une seule couleur. Seul son identifiant est enregistré |
 | MobaXterm | Import des exports `.mobaconf`, `.mxtsessions`, `.moba` et de `MobaXterm.ini` : sessions SSH, dossiers, clés, bastions. Réimporter ne crée pas de doublons. L'export ne contient pas les mots de passe |
 | `~/.ssh/config` | Import seulement, jamais modifié |
 | Authentification | Clé, mot de passe, 2FA (keyboard-interactive), agent OpenSSH/Pageant, bastion |
@@ -150,7 +150,7 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 | @xterm/addon-web-links / clipboard / unicode11 | 0.12.0 / 0.2.0 / 0.9.0 |
 | react-resizable-panels | 4.27.7 |
 | zustand / zod | 5.1.1 / 4.6.7 |
-| lucide-react | 1.95.0 |
+| lucide-react / simple-icons | 1.95.0 / 16.42.0 |
 | vitest / @playwright/test / @biomejs/biome | 5.1.2 / 1.66.1 / 2.6.11 |
 | Geist / JetBrains Mono (@fontsource-variable) | 5.3.1 / 5.3.1 |
 
