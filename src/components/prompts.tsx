@@ -98,7 +98,11 @@ export function PasteDialog(props: {
       onOpenChange={(open) => !open && props.onClose(false)}
       open={props.text !== null}
     >
-      <DialogPopup initialFocus={confirm} showCloseButton={false}>
+      <DialogPopup
+        className="max-w-3xl"
+        initialFocus={confirm}
+        showCloseButton={false}
+      >
         <DialogHeader>
           <DialogTitle>Coller {lines} lignes ?</DialogTitle>
           <DialogDescription>
