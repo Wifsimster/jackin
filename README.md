@@ -23,6 +23,7 @@
 - [Démarrer](#démarrer)
 - [Où en est le produit](#où-en-est-le-produit)
 - [Pour l'équipe technique](#pour-léquipe-technique)
+- [Licence](#licence)
 
 ## À quoi sert JackIn ?
 
@@ -159,6 +160,10 @@ Les nouvelles versions se téléchargent toutes seules, sauf pour la version por
 
 - [Guide de développement](docs/DEVELOPPEMENT.md) : organisation du code, commandes, publication d'une version, diagnostic.
 - [Plan et décisions](docs/PLAN.md) : choix de conception, étapes et critères d'acceptation.
+
+## Licence
+
+JackIn est distribué sous [licence GPL-3.0](LICENSE) : vous pouvez l'utiliser, le modifier et le partager. Une version modifiée que vous distribuez doit rester sous la même licence, avec son code.
 
 ---
 
