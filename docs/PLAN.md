@@ -131,7 +131,7 @@ La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windo
 | Tout premier démarrage, qui dépend surtout du disque | 6,7 à 26,6 s | 45 s, contre un blocage |
 | Mémoire après connexion, JackIn seul | 36 à 44 Mo | 60 Mo |
 | Mémoire après connexion, avec WebView2 | 378 à 403 Mo | 450 Mo |
-| Mémoire avec un Bureau à distance animé en 1920×1080, avec WebView2 | MESURE_RDP | 700 Mo |
+| Mémoire avec un Bureau à distance animé en 1920×1080, avec WebView2 | 611 Mo, dont 147 pour JackIn (2026-12-28) | 700 Mo |
 | Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
 | Ctrl+C pendant l'affichage de 500 Mo | 0,1 s ; processeur occupé exprès, plus d'1 s dans 8 essais sur 100 (36 en 0.6.2) | 5 s |
 

@@ -121,6 +121,34 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Changer la taille pendant que Windows ouvre la session la ferait rouvrir par IronRDP, qui attend
+/// une réponse que le serveur ne donne qu'ensuite. La dernière taille demandée est donc gardée.
+#[derive(Default)]
+struct Sizing {
+    open: bool,
+    held: Option<RdpInputEvent>,
+}
+
+impl Sizing {
+    /// Rend la demande si elle peut partir maintenant.
+    fn ask(&mut self, resize: RdpInputEvent) -> Option<RdpInputEvent> {
+        if self.open {
+            return Some(resize);
+        }
+        self.held = Some(resize);
+        None
+    }
+
+    fn open(&mut self) -> Option<RdpInputEvent> {
+        self.open = true;
+        self.held.take()
+    }
+}
+
+/// Tous les serveurs n'annoncent pas que la session est ouverte : passé ce délai, elle est tenue
+/// pour telle.
+const SETTLED: Duration = Duration::from_secs(30);
+
 /// Images envoyées que la page n'a pas encore dessinées.
 #[derive(Default)]
 pub struct Flow {
@@ -151,6 +179,7 @@ impl Flow {
 pub struct Remote {
     sender: RdpInputSender,
     keys: Mutex<Database>,
+    sizing: Arc<Mutex<Sizing>>,
     pub flow: Arc<Flow>,
 }
 
@@ -161,12 +190,18 @@ impl Remote {
                 width,
                 height,
                 scale,
-            } => RdpInputEvent::Resize {
-                width: even(width.clamp(200, 8192)),
-                height: height.clamp(200, 8192),
-                scale_factor: scale,
-                physical_size: None,
-            },
+            } => {
+                let resize = RdpInputEvent::Resize {
+                    width: even(width.clamp(200, 8192)),
+                    height: height.clamp(200, 8192),
+                    scale_factor: scale,
+                    physical_size: None,
+                };
+                let Some(resize) = lock(&self.sizing).ask(resize) else {
+                    return;
+                };
+                resize
+            }
             Input::Locks { scroll, num, caps } => RdpInputEvent::FastPath(
                 std::iter::once(synchronize_event(scroll, num, caps, false)).collect(),
             ),
@@ -237,7 +272,10 @@ pub fn open(
             move |info| *lock(&announced) = Some(info.as_u32())
         }));
     let flow = Arc::new(Flow::default());
+    let sizing = Arc::new(Mutex::new(Sizing::default()));
+    let resizer = client.input_sender();
     let remote = Arc::new(Remote {
+        sizing: sizing.clone(),
         sender: client.input_sender(),
         keys: Mutex::new(Database::new()),
         flow: flow.clone(),
@@ -247,13 +285,33 @@ pub fn open(
         let show = async {
             let mut screen = Screen::default();
             let mut ended = false;
+            let mut settled = None;
+            let settle = || {
+                if let Some(resize) = lock(&sizing).open()
+                    && resizer.try_send(resize).is_err()
+                {
+                    tracing::warn!("changement de taille perdu");
+                }
+            };
             loop {
                 tokio::select! {
                     // Les zones arrivées pendant l'attente rejoignent la même image.
                     biased;
                     event = output.recv() => match event {
                         Some(RdpOutputEvent::DesktopUpdate(update)) => screen.apply(update),
-                        Some(RdpOutputEvent::Connected) => emit(Event::Connected),
+                        Some(RdpOutputEvent::Connected) => {
+                            lock(&sizing).open = false;
+                            settled = Some(tokio::time::Instant::now() + SETTLED);
+                            emit(Event::Connected);
+                        }
+                        Some(RdpOutputEvent::LoginComplete) => {
+                            tracing::info!("session Windows ouverte");
+                            settled = None;
+                            settle();
+                        }
+                        Some(RdpOutputEvent::DisplayResizeFallback(reason)) => {
+                            tracing::warn!("reconnexion pour changer de taille : {reason:?}");
+                        }
                         Some(RdpOutputEvent::PointerDefault) => emit(Event::Cursor(Cursor::Default)),
                         Some(RdpOutputEvent::PointerHidden) => emit(Event::Cursor(Cursor::Hidden)),
                         Some(RdpOutputEvent::PointerBitmap(p)) => emit(Event::Cursor(Cursor::Bitmap {
@@ -276,6 +334,7 @@ pub fn open(
                         Some(RdpOutputEvent::Terminated(end)) => {
                             ended = true;
                             let code = lock(&announced).take();
+                            tracing::info!("fin de la session RDP : code {code:?}, {end:?}");
                             let known = code.and_then(ending::announced);
                             let (message, lost) = match (known, end) {
                                 (Some((message, lost)), _) => (message.into(), lost),
@@ -291,6 +350,12 @@ pub fn open(
                         Some(_) => {}
                         None => break,
                     },
+                    () = tokio::time::sleep_until(settled.unwrap_or_else(tokio::time::Instant::now)),
+                        if settled.is_some() =>
+                    {
+                        settled = None;
+                        settle();
+                    }
                     () = flow.room(), if screen.is_dirty() => {
                         if let Some(tile) = screen.take() {
                             flow.pending.fetch_add(1, Ordering::AcqRel);
@@ -390,6 +455,26 @@ mod tests {
         assert_eq!(split_user(r"CORP\bob"), (Some("CORP"), "bob"));
         assert_eq!(split_user(r".\bob"), (None, "bob"));
         assert_eq!(split_user("bob@corp.example"), (None, "bob@corp.example"));
+    }
+
+    #[test]
+    fn a_new_size_waits_for_the_session_to_open() {
+        let resize = |width| RdpInputEvent::Resize {
+            width,
+            height: 600,
+            scale_factor: 100,
+            physical_size: None,
+        };
+        let mut sizing = Sizing::default();
+        assert!(sizing.ask(resize(800)).is_none());
+        assert!(sizing.ask(resize(1000)).is_none());
+        // Seule la dernière compte.
+        assert!(matches!(
+            sizing.open(),
+            Some(RdpInputEvent::Resize { width: 1000, .. })
+        ));
+        assert!(sizing.open().is_none());
+        assert!(sizing.ask(resize(900)).is_some());
     }
 
     #[tokio::test]

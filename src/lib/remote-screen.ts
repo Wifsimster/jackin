@@ -62,6 +62,8 @@ export class RemoteScreen {
   private visible = true
   /** Images dessinées dont Rust n'est pas prévenu, tant que l'écran est caché. */
   private owed = 0
+  /** Taille demandée au serveur : le canvas ne la prend qu'à la première image. */
+  private asked = { width: 0, height: 0 }
   private resizing: ReturnType<typeof setTimeout> | undefined
 
   constructor(canvas: HTMLCanvasElement) {
@@ -74,10 +76,12 @@ export class RemoteScreen {
   }
 
   start(session: SavedSession, onEvent: (event: SessionEvent) => void) {
+    const size = this.room()
+    this.asked = size
     return invoke("start_screen", {
       id: this.id,
       session,
-      size: this.room(),
+      size,
       output: new Channel<ArrayBuffer>((tile) => this.draw(tile)),
       events: new Channel<SessionEvent | Pointer>((event) => {
         if (event.type === "pointer") return this.point(event)
@@ -189,12 +193,14 @@ export class RemoteScreen {
   fit() {
     // Caché, il n'a pas de place : garder la dernière.
     if (!this.canvas.parentElement?.clientWidth) return
-    this.place()
+    if (this.canvas.width) this.place()
     clearTimeout(this.resizing)
     this.resizing = setTimeout(() => {
-      const { width, height, scale } = this.room()
-      if (width !== this.canvas.width || height !== this.canvas.height)
-        this.send(Kind.Resize, width, height, scale)
+      const size = this.room()
+      if (size.width === this.asked.width && size.height === this.asked.height)
+        return
+      this.asked = size
+      this.send(Kind.Resize, size.width, size.height, size.scale)
     }, 300)
   }
 
