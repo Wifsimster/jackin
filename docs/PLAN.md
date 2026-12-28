@@ -73,7 +73,11 @@ Affichés dans la palette, à côté de chaque action. Modifiables dans les rég
 | Ctrl+Maj+D | Ouvre une seconde session à côté sur le même serveur, ou ne divise plus l'écran |
 | Ctrl+, | Ouvre les réglages |
 
-- Écran divisé : deux sessions, moitié-moitié. Passer à une troisième l'affiche seule ; revenir à l'une des deux les montre à nouveau ensemble. En fermer une laisse l'autre seule.
+- Écran divisé : des colonnes, qui en empilent chacune une ou plusieurs. Afficher une session qui n'en fait pas partie la montre seule ; revenir à l'une des autres les montre à nouveau ensemble. En fermer une laisse sa place aux autres.
+  - Une session se glisse depuis la barre latérale ou par son en-tête : près d'un bord, elle se met de ce côté ; au milieu, elle prend la place, ou l'échange si elle est déjà à l'écran.
+  - Le clic droit fait de même : à gauche, à droite, en haut, en bas. « Retirer de l'écran » la laisse connectée.
+  - Une session enregistrée déjà ouverte vient à l'endroit visé ; lâchée sur elle-même, elle s'ouvre une seconde fois.
+  - Les limites se tirent ; double-clic pour égaliser. La disposition n'est pas retenue au lancement suivant.
 - Un raccourci n'est jamais envoyé au serveur. Conséquence : Ctrl+K n'efface plus la fin de la ligne dans le shell, et Ctrl+3 à Ctrl+8 n'envoient plus de caractères de contrôle.
 - Les chiffres suivent la position de la touche : sans Maj, même sur un clavier français.
 - Une question ou un menu ouvert garde le clavier. Une question du serveur attend que la palette se ferme.

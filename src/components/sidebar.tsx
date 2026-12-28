@@ -19,6 +19,14 @@ import {
   useState,
 } from "react"
 import { ItemIcon } from "@/components/item-icon"
+import {
+  type Dragged,
+  SideItems,
+  startDrag,
+  type TabActions,
+  TabMenu,
+  useMenuFocus,
+} from "@/components/panes"
 import { StatusDot, type Tab } from "@/components/status"
 import { Button } from "@/components/ui/button"
 import {
@@ -36,6 +44,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu"
 import type { Library, SavedFolder, SavedSession } from "@/lib/backend"
+import { type Spot, tabsOf } from "@/lib/layout"
 import {
   accepts,
   address,
@@ -55,9 +64,11 @@ import { useStored } from "@/lib/use-stored"
 type Actions = {
   onOpen: (session: SavedSession) => void
   onOpenAgain: (session: SavedSession) => void
-  /** Près de la session affichée. */
-  onOpenBeside: (session: SavedSession) => void
-  activeTab: number | null
+  /** D'un côté de l'écran. */
+  onOpenAt: (session: SavedSession, spot: Spot) => void
+  /** Glisser une session vers l'écran. */
+  onDrag: (dragged: Dragged) => void
+  tabActions: TabActions
   onEdit: (session: SavedSession) => void
   onDelete: (session: SavedSession) => void
   /** Le chemin est celui du dossier qui accueille la nouveauté. */
@@ -70,14 +81,10 @@ type Actions = {
 
 type Props = Actions & {
   tabs: Tab[]
-  /** Sessions côte à côte. */
-  shownTabs: number[] | null
-  onBeside: (tab: number) => void
   library: Library
   expanded: string[]
   onMove: (moved: Entry, drop: Drop) => void
   onSelect: (tab: number) => void
-  onClose: (tab: number) => void
   onImport: () => void
   onImportSsh: () => void
   onKeys: () => void
@@ -96,6 +103,8 @@ export function Sidebar(props: Props) {
   const found = filterLibrary(props.library, query)
   const searching = query.trim() !== ""
   const [first] = found.sessions
+  const { active, layout, onClose } = props.tabActions
+  const shown = tabsOf(layout)
 
   return (
     <nav
@@ -139,19 +148,25 @@ export function Sidebar(props: Props) {
             <Title count={props.tabs.length}>Ouvertes</Title>
             <ul>
               {props.tabs.map((tab) => (
-                <li className="group relative" key={tab.id}>
+                <li
+                  className="group relative"
+                  draggable
+                  key={tab.id}
+                  onDragStart={(e) =>
+                    startDrag(e, String(tab.id), () =>
+                      props.onDrag({ tab: tab.id }),
+                    )
+                  }
+                >
                   <ContextMenu>
                     <ContextMenuTrigger
-                      aria-current={tab.id === props.activeTab || undefined}
+                      aria-current={tab.id === active || undefined}
                       className={`${row} pr-8 pl-2 data-shown:bg-accent/60 aria-[current]:bg-primary/12 aria-[current]:text-foreground`}
                       data-shown={
-                        (tab.id !== props.activeTab &&
-                          props.shownTabs?.includes(tab.id)) ||
+                        (tab.id !== active && shown.includes(tab.id)) ||
                         undefined
                       }
-                      onAuxClick={(e) =>
-                        e.button === 1 && props.onClose(tab.id)
-                      }
+                      onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
                       onClick={() => props.onSelect(tab.id)}
                       render={<button type="button" />}
                       title={address(tab.session)}
@@ -162,25 +177,12 @@ export function Sidebar(props: Props) {
                         {displayName(tab.session)}
                       </span>
                     </ContextMenuTrigger>
-                    <ContextMenuPopup>
-                      <ContextMenuItem
-                        disabled={
-                          props.activeTab === null || props.activeTab === tab.id
-                        }
-                        onClick={() => props.onBeside(tab.id)}
-                      >
-                        Afficher à côté
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem onClick={() => props.onClose(tab.id)}>
-                        Fermer
-                      </ContextMenuItem>
-                    </ContextMenuPopup>
+                    <TabMenu {...props.tabActions} tab={tab.id} />
                   </ContextMenu>
                   <Button
                     aria-label={`Fermer ${displayName(tab.session)}`}
                     className="absolute top-0.5 right-0.5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
-                    onClick={() => props.onClose(tab.id)}
+                    onClick={() => onClose(tab.id)}
                     size="icon-xs"
                     variant="ghost"
                   >
@@ -352,7 +354,21 @@ function Tree({ onMove, ...props }: TreeProps & Pick<Props, "onMove">) {
         end()
       }}
     >
-      <Branch {...props} depth={0} drag={{ moved, drop, setMoved, hover }} />
+      <Branch
+        {...props}
+        depth={0}
+        drag={{
+          moved,
+          drop,
+          start: (event, entry) => {
+            startDrag(event, entryKey(entry), () => {
+              if (!isFolder(entry)) props.onDrag({ session: entry })
+            })
+            setMoved(entry)
+          },
+          hover,
+        }}
+      />
     </div>
   )
 }
@@ -360,7 +376,7 @@ function Tree({ onMove, ...props }: TreeProps & Pick<Props, "onMove">) {
 type Drag = {
   moved: Entry | null
   drop: Drop | null
-  setMoved: (entry: Entry) => void
+  start: (event: DragEvent, entry: Entry) => void
   hover: (event: DragEvent, target: Drop) => void
 }
 
@@ -426,7 +442,7 @@ function Draggable(props: {
   children: ReactNode
 }) {
   const { entry, folder, open } = props
-  const { moved, drop, setMoved, hover } = props.drag
+  const { moved, drop, start, hover } = props.drag
   const key = entryKey(entry)
   const receives = drop && !drop.beside && folderKey(drop.folder) === key
 
@@ -454,12 +470,7 @@ function Draggable(props: {
       data-receives={receives || undefined}
       draggable
       onDragOver={(e) => hover(e, target(e))}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = "move"
-        // Un type à nous : lâché dans un champ, il n'y écrit rien.
-        e.dataTransfer.setData("application/x-jackin", key)
-        setMoved(entry)
-      }}
+      onDragStart={(e) => start(e, entry)}
     >
       {props.children}
     </div>
@@ -471,21 +482,31 @@ function SessionRow({
   indent,
   ...props
 }: Actions & { session: SavedSession; indent: CSSProperties }) {
+  const { active, layout } = props.tabActions
+  const { finalFocus, takes } = useMenuFocus()
   return (
     <Row
+      finalFocus={finalFocus}
       menu={
         <>
           <ContextMenuItem onClick={() => props.onOpenAgain(session)}>
             Ouvrir dans une nouvelle session
           </ContextMenuItem>
-          {props.activeTab !== null && (
-            <ContextMenuItem onClick={() => props.onOpenBeside(session)}>
-              Ouvrir à côté
-            </ContextMenuItem>
-          )}
           <ContextMenuItem onClick={() => props.onEdit(session)}>
             Modifier
           </ContextMenuItem>
+          {active !== null && (
+            <>
+              <ContextMenuSeparator />
+              <SideItems
+                active={active}
+                layout={layout}
+                onPlace={(spot) => takes(() => props.onOpenAt(session, spot))()}
+                tab={null}
+                verb="Ouvrir"
+              />
+            </>
+          )}
           <ContextMenuSeparator />
           <ContextMenuItem
             onClick={() => props.onDelete(session)}
@@ -564,6 +585,7 @@ function FolderRow({
 function Row(props: {
   name: string
   menu: ReactNode
+  finalFocus?: () => boolean
   onEdit: () => void
   children: ReactNode
 }) {
@@ -571,7 +593,9 @@ function Row(props: {
     <div className="group relative">
       <ContextMenu>
         {props.children}
-        <ContextMenuPopup>{props.menu}</ContextMenuPopup>
+        <ContextMenuPopup finalFocus={props.finalFocus}>
+          {props.menu}
+        </ContextMenuPopup>
       </ContextMenu>
       <Button
         aria-label={`Modifier ${props.name}`}

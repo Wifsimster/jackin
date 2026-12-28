@@ -52,6 +52,10 @@ Créez des dossiers et des sous-dossiers, puis donnez à chacun une icône pour 
 
 ![Création d'un dossier et choix de son icône](docs/captures/rangement.png)
 
+### Voir plusieurs serveurs à la fois
+
+Glissez un serveur de la liste vers l'écran : il se place à gauche, à droite, au-dessus ou au-dessous de ce qui est affiché. Lâché au milieu, il en prend la place. Le clic droit propose les mêmes déplacements, et les limites entre les serveurs se tirent à la souris.
+
 ### Retrouver ses serveurs après une erreur
 
 JackIn garde des copies datées de votre liste : une par jour de changement, et une avant chaque suppression. Menu « … », puis « Sauvegardes des connexions » : choisissez une date et restaurez.

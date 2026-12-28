@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test"
+import { expect, type Locator, type Page, test } from "@playwright/test"
 
 type Call = { command: string; args: Record<string, unknown> }
 declare global {
@@ -1611,7 +1611,7 @@ test("deux sessions s'affichent côte à côte", async ({ page }) => {
   await expect(terminals).toHaveCount(1)
 
   await row("web2").click({ button: "right" })
-  await page.getByRole("menuitem", { name: "Afficher à côté" }).click()
+  await page.getByRole("menuitem", { name: "Afficher à droite" }).click()
   await expect(terminals).toHaveCount(2)
   await expect(shown(page)).toContainText("web2")
   const labo = page.getByRole("region", { name: "labo", exact: true })
@@ -1656,11 +1656,254 @@ test("deux sessions s'affichent côte à côte", async ({ page }) => {
 
   // Fermer l'une laisse l'autre seule à l'écran.
   await row("labo").click({ button: "right" })
-  await page.getByRole("menuitem", { name: "Afficher à côté" }).click()
+  await page.getByRole("menuitem", { name: "Afficher à droite" }).click()
   await expect(terminals).toHaveCount(2)
   await page.keyboard.press("Control+Shift+W")
   await expect(terminals).toHaveCount(1)
   await expect(shown(page)).toContainText("web2")
+})
+
+/** Prend un élément et le lâche dans une zone, à cet endroit de 0 à 1. */
+async function dropAt(
+  page: Page,
+  from: Locator,
+  to: Locator,
+  [x, y]: [number, number],
+  before = async () => {},
+) {
+  // Pendant un dépliage, une ligne n'est pas encore là où elle sera.
+  await page.getByRole("navigation").evaluate(async (bar) => {
+    for (let frame = 0; frame < 3; frame++)
+      await new Promise(requestAnimationFrame)
+    const animations = bar.getAnimations({ subtree: true })
+    // Celle d'un point « Connexion… » ne finit jamais.
+    const ending = animations.filter(
+      (a) => a.effect?.getComputedTiming().endTime !== Infinity,
+    )
+    await Promise.allSettled(ending.map((a) => a.finished))
+  })
+  await from.hover()
+  await page.mouse.down()
+  const box = await to.boundingBox()
+  if (!box) throw new Error("zone absente")
+  const at = { x: box.x + box.width * x, y: box.y + box.height * y }
+  await page.mouse.move(at.x - 4, at.y - 4, { steps: 5 })
+  await page.mouse.move(at.x, at.y, { steps: 2 })
+  await expect(page.locator("[data-slot=drop-preview]")).toBeVisible()
+  await before()
+  await page.mouse.up()
+  await expect(page.locator("[data-slot=drop-preview]")).toHaveCount(0)
+}
+
+/** Sessions à l'écran : nom, puis place en pour cent. */
+const panes = (page: Page) =>
+  page.locator("main, section").evaluateAll((all) =>
+    all
+      .filter((e) => e.matches("section[style]") && e.checkVisibility())
+      .map((e) => {
+        const { left, top, width, height } = (e as HTMLElement).style
+        const place = [left, top, width, height].map((v) =>
+          Math.round(Number.parseFloat(v)),
+        )
+        return `${e.getAttribute("aria-label")} ${place.join(" ")}`
+      })
+      .sort(),
+  )
+
+test("glisser des sessions sur l'écran le divise en colonnes", async ({
+  page,
+}) => {
+  await openTwo(page)
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  const pane = (name: string) => page.getByRole("region", { name, exact: true })
+  const row = (name: string) =>
+    open.getByRole("button", { name: `Connectée ${name}` })
+  await page.evaluate(() => window.output("affichage de labo"))
+
+  // Une session ouverte, à gauche de celle qui est affichée.
+  await dropAt(page, row("web2"), pane("labo"), [0.05, 0.5])
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 50 0 50 100", "web2 0 0 50 100"])
+  await expect(pane("web2").locator(".xterm-helper-textarea")).toBeFocused()
+
+  // Une session enregistrée se connecte là où elle est lâchée.
+  await saved.getByRole("button", { name: "Prod", exact: true }).click()
+  await saved.getByRole("button", { name: "Web", exact: true }).click()
+  await dropAt(
+    page,
+    saved.getByRole("button", { name: /^web10/ }),
+    pane("labo"),
+    [0.5, 0.95],
+    async () => {
+      await page.waitForTimeout(200)
+      await page.screenshot({ path: "test-results/glisser-ecran.png" })
+    },
+  )
+  await expect.poll(async () => (await started(page)).length).toBe(3)
+  await page.evaluate(() => window.emit({ type: "connected" }))
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 50 0 50 50", "web10 50 50 50 50", "web2 0 0 50 100"])
+  await expect(pane("web10").locator(".xterm-helper-textarea")).toBeFocused()
+
+  // Déjà ouverte, elle vient au lieu de se connecter à nouveau ; au milieu, elles s'échangent.
+  await dropAt(
+    page,
+    saved.getByRole("button", { name: /^web10/ }),
+    pane("web2"),
+    [0.5, 0.5],
+  )
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 50 0 50 50", "web10 0 0 50 100", "web2 50 50 50 50"])
+
+  // Par son en-tête, et sans perdre son affichage ni sa connexion.
+  await dropAt(page, pane("labo").locator("header"), pane("web10"), [0.05, 0.5])
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 0 25 100", "web10 25 0 25 100", "web2 50 0 50 100"])
+  await expect(pane("labo").locator(".xterm-rows")).toContainText("affichage")
+  expect(await started(page)).toHaveLength(3)
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/trois-colonnes.png" })
+
+  // Échap abandonne et rend l'écran.
+  await row("web2").hover()
+  await page.mouse.down()
+  await page.mouse.move(500, 300, { steps: 5 })
+  await expect(page.locator("[data-slot=drop-preview]")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.locator("[data-slot=drop-preview]")).toHaveCount(0)
+  await page.mouse.up()
+  await pane("web10").locator(".xterm-screen").click()
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+
+  // Sur la session qui la montre déjà, on en ouvre une seconde.
+  await dropAt(
+    page,
+    saved.getByRole("button", { name: /^web10/ }),
+    pane("web10"),
+    [0.5, 0.95],
+  )
+  await expect.poll(async () => (await started(page)).length).toBe(4)
+})
+
+test("glisser une session sur un formulaire l'affiche", async ({ page }) => {
+  await openTwo(page)
+  await page.keyboard.press("Control+Shift+T")
+  const row = page
+    .getByRole("region", { name: "Sessions ouvertes" })
+    .getByRole("button", { name: "Connectée web2" })
+  await dropAt(page, row, page.locator("main"), [0.5, 0.5])
+  await expect(shown(page)).toContainText("web2")
+  await expect(terminalInput(page)).toBeFocused()
+})
+
+test("le clic droit déplace une session d'une colonne à l'autre", async ({
+  page,
+}) => {
+  await openTwo(page)
+  const open = page.getByRole("region", { name: "Sessions ouvertes" })
+  const saved = page.getByRole("region", { name: "Sessions enregistrées" })
+  const pane = (name: string) => page.getByRole("region", { name, exact: true })
+  const item = (name: string) => page.getByRole("menuitem", { name })
+  const choose = async (target: Locator, name: string) => {
+    await target.click({ button: "right" })
+    await item(name).click()
+    await expect(page.getByRole("menu")).toHaveCount(0)
+  }
+  const row = (name: string) =>
+    open.getByRole("button", { name: `Connectée ${name}` })
+  const input = (name: string) => pane(name).locator(".xterm-helper-textarea")
+
+  // Seule à l'écran, elle n'a nulle part où aller.
+  await row("labo").click({ button: "right" })
+  await expect(item("Déplacer à droite")).toBeDisabled()
+  await page.keyboard.press("Escape")
+
+  await choose(row("web2"), "Afficher à gauche")
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 50 0 50 100", "web2 0 0 50 100"])
+  await choose(row("web2"), "Déplacer à droite")
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 0 50 100", "web2 50 0 50 100"])
+  await expect(input("web2")).toBeFocused()
+
+  // Depuis son en-tête.
+  await pane("labo").locator("header").click({ button: "right" })
+  await expect(item("Déplacer à gauche")).toBeDisabled()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/menu-colonnes.png" })
+  await item("Déplacer en bas").click()
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 50 100 50", "web2 0 0 100 50"])
+  await expect(input("labo")).toBeFocused()
+
+  // Une session enregistrée.
+  await saved.getByRole("button", { name: "Prod", exact: true }).click()
+  await saved.getByRole("button", { name: "Web", exact: true }).click()
+  await choose(saved.getByRole("button", { name: /^web10/ }), "Ouvrir à droite")
+  await expect.poll(async () => (await started(page)).length).toBe(3)
+  await page.evaluate(() => window.emit({ type: "connected" }))
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 50 50 50", "web10 50 0 50 100", "web2 0 0 50 50"])
+
+  // Retirée de l'écran, elle reste ouverte et peut y revenir.
+  await choose(pane("web10").locator("header"), "Retirer de l'écran")
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 50 100 50", "web2 0 0 100 50"])
+  await expect(input("labo")).toBeFocused()
+  await row("web10").click()
+  await expect.poll(() => panes(page)).toEqual(["web10 0 0 100 100"])
+  await choose(row("web10"), "Afficher à gauche")
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 50 50 50 50", "web10 0 0 50 100", "web2 50 0 50 50"])
+  expect(await started(page)).toHaveLength(3)
+
+  // En fermer une laisse les autres ensemble.
+  await page.keyboard.press("Control+Shift+W")
+  await expect
+    .poll(() => panes(page))
+    .toEqual(["labo 0 50 100 50", "web2 0 0 100 50"])
+})
+
+test("la limite entre deux sessions se tire", async ({ page }) => {
+  await openTwo(page)
+  await page.keyboard.press("Control+Shift+D")
+  const divider = page.getByRole("separator", { name: "Largeur des colonnes" })
+  const size = () => divider.getAttribute("aria-valuenow")
+  const columns = () =>
+    page.evaluate(() =>
+      Number(
+        window.calls.findLast((c) => c.command === "resize")?.args.cols ?? 0,
+      ),
+    )
+  expect(await size()).toBe("50")
+  const box = await divider.boundingBox()
+  if (!box) throw new Error("limite absente")
+  await page.mouse.move(box.x + 4, 300)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 200, 300, { steps: 5 })
+  await page.mouse.up()
+  expect(Number(await size())).toBeLessThan(35)
+  // Le terminal suit et garde le clavier.
+  await expect.poll(columns).toBeGreaterThan(0)
+  await page.keyboard.type("ls")
+  await expect.poll(() => sent(page)).toBe("ls")
+  await divider.dblclick()
+  expect(await size()).toBe("50")
+  await divider.focus()
+  await page.keyboard.press("ArrowRight")
+  expect(await size()).toBe("52")
 })
 
 test("une question de l'autre côté dit de quel serveur elle vient", async ({
