@@ -207,6 +207,7 @@ export type Draft = HopDraft & {
   isRdp: boolean
   nla: boolean
   program: string
+  clipboard: boolean
 }
 
 const keyPath = (auth: Auth) => (auth.kind === "key" ? auth.path : "")
@@ -229,6 +230,7 @@ export function toDraft(session: SavedSession): Draft {
     isRdp: Boolean(session.rdp),
     nla: session.rdp?.nla ?? true,
     program: session.rdp?.program ?? "",
+    clipboard: session.rdp?.clipboard ?? true,
   }
 }
 
@@ -280,7 +282,11 @@ export function fromDraft(
       ...common,
       auth: { kind: "password" },
       jumps: [],
-      rdp: { nla: draft.nla, program: draft.program.trim() },
+      rdp: {
+        nla: draft.nla,
+        program: draft.program.trim(),
+        clipboard: draft.clipboard,
+      },
     }
   const auth = readAuth(draft)
   if (!auth) return "Choisis une clé privée"

@@ -1,6 +1,7 @@
 //! Bureau à distance : une session RDP, dont l'image sort en morceaux RGBA prêts pour un canvas.
 
 mod certificates;
+mod clipboard;
 mod ending;
 mod screen;
 
@@ -14,7 +15,7 @@ use std::{
 };
 
 use ironrdp_client::{
-    config::{Config, ConfigBuilder, Destination},
+    config::{ClipboardType, Config, ConfigBuilder, Destination},
     output_channel::output_channel,
     rdp::{RdpClient, RdpInputEvent, RdpInputSender, RdpOutputEvent},
 };
@@ -23,9 +24,10 @@ use ironrdp_input::{
 };
 use ironrdp_pdu::rdp::capability_sets::MajorPlatformType;
 use sha2::{Digest, Sha256};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 pub use certificates::Certificates;
+use clipboard::Clipboard;
 pub use ending::Failure;
 use screen::Screen;
 pub use screen::{HEADER, Tile};
@@ -48,6 +50,8 @@ pub struct Options {
     pub program: String,
     /// Authentification avant l'ouverture de la session. Certains PSM demandent de s'en passer.
     pub nla: bool,
+    /// Le texte copié passe d'un côté à l'autre.
+    pub clipboard: bool,
     /// Disposition Windows du clavier, `0x040c` pour l'AZERTY français.
     pub keyboard: u32,
     /// Empreinte SHA-256 acceptée, pour un certificat que ce PC ne reconnaît pas.
@@ -58,6 +62,8 @@ pub enum Event<'a> {
     Connected,
     Tile(Tile<'a>),
     Cursor(Cursor),
+    /// Texte copié dans le bureau distant.
+    Copied(String),
     /// Le mot de passe n'ouvre pas la session, qui attend sur son écran d'accueil.
     PasswordRefused,
     /// La session ne s'est pas ouverte. Dernier événement.
@@ -180,6 +186,8 @@ pub struct Remote {
     sender: RdpInputSender,
     keys: Mutex<Database>,
     sizing: Arc<Mutex<Sizing>>,
+    /// Absent si la session ne le partage pas.
+    clipboard: Option<Clipboard>,
     pub flow: Arc<Flow>,
 }
 
@@ -246,6 +254,17 @@ impl Remote {
         }
     }
 
+    pub fn shares_clipboard(&self) -> bool {
+        self.clipboard.is_some()
+    }
+
+    /// Texte du presse-papiers de ce PC, à coller là-bas.
+    pub fn offer(&self, text: String) {
+        if let Some(clipboard) = &self.clipboard {
+            clipboard.offer(text);
+        }
+    }
+
     pub fn close(&self) {
         self.sender.request_close();
     }
@@ -261,21 +280,33 @@ pub fn open(
     mut emit: impl FnMut(Event<'_>) + Send + 'static,
 ) -> io::Result<Arc<Remote>> {
     let untrusted = Arc::new(Mutex::new(None));
+    let shares_clipboard = options.clipboard;
     let config = config(options, untrusted.clone()).map_err(io::Error::other)?;
     // Assez pour regrouper les zones d'une même image, trop peu pour prendre du retard.
     let (sender, mut output) = output_channel(64);
     let announced = Arc::new(Mutex::new(None));
-    let client = RdpClient::new(config, sender)
+    let mut client = RdpClient::new(config, sender)
         .with_desktop_updates()
         .with_server_error_info_handler(Box::new({
             let announced = announced.clone();
             move |info| *lock(&announced) = Some(info.as_u32())
         }));
+    let (copy, mut copied) = mpsc::unbounded_channel();
+    let clipboard = shares_clipboard.then(|| {
+        let sender = client.input_sender();
+        // Échoue seulement quand la session se termine.
+        let send = move |message| drop(sender.send_clipboard(message));
+        Clipboard::new(send, copy)
+    });
+    if let Some(clipboard) = &clipboard {
+        client = client.with_cliprdr_backend_factory(Box::new(clipboard.clone()));
+    }
     let flow = Arc::new(Flow::default());
     let sizing = Arc::new(Mutex::new(Sizing::default()));
     let resizer = client.input_sender();
     let remote = Arc::new(Remote {
         sizing: sizing.clone(),
+        clipboard,
         sender: client.input_sender(),
         keys: Mutex::new(Database::new()),
         flow: flow.clone(),
@@ -350,6 +381,7 @@ pub fn open(
                         Some(_) => {}
                         None => break,
                     },
+                    Some(text) = copied.recv() => emit(Event::Copied(text)),
                     () = tokio::time::sleep_until(settled.unwrap_or_else(tokio::time::Instant::now)),
                         if settled.is_some() =>
                     {
@@ -403,6 +435,11 @@ fn config(options: Options, untrusted: Arc<Mutex<Option<String>>>) -> Result<Con
         .with_desktop_scale_factor(options.scale)
         .with_connection_timeout(PATIENCE)
         .with_credssp(options.nla)
+        .with_clipboard(if options.clipboard {
+            ClipboardType::Enable
+        } else {
+            ClipboardType::Disable
+        })
         // Sans NLA, le mot de passe donné ouvre quand même la session.
         .with_autologon(true)
         // Par défaut, IronRDP accepte n'importe quel certificat.

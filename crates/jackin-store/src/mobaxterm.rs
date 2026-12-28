@@ -121,6 +121,7 @@ fn read(
         let rdp = Rdp {
             nla: field(24) != "0",
             program: unescape(field(12)),
+            clipboard: true,
         };
         return Ok((target, Vec::new(), Some(rdp)));
     }
@@ -303,6 +304,7 @@ mod tests {
             Some(Rdp {
                 nla,
                 program: program.into(),
+                clipboard: true,
             })
         };
         assert_eq!(desktop.rdp, rdp(true, ""));

@@ -32,13 +32,17 @@ async function giveSecret(secret, remember) {
   if (remember) await page.getByRole("checkbox", { name: "Retenir" }).click()
   await button("Valider").click()
 }
-async function newDesktop(user, { nla = true, program = "" } = {}) {
+async function newDesktop(
+  user,
+  { nla = true, program = "", clipboard = true } = {},
+) {
   await page.keyboard.press("Control+Shift+T")
   await page.getByRole("radio", { name: "Bureau à distance" }).click()
   await page.getByLabel("Serveur").fill("127.0.0.1")
   await page.getByLabel("Utilisateur").fill(user)
   await page.getByLabel("Programme de démarrage").fill(program)
   if (!nla) await page.getByRole("checkbox", { name: /NLA/ }).click()
+  if (!clipboard) await page.getByRole("checkbox", { name: /presse-papiers/ }).click()
   await button("Se connecter").click()
 }
 
@@ -88,6 +92,24 @@ try {
   await page.mouse.wheel(0, -120)
   await until("molette", 10, () => /molette \d/.test(received()))
 
+  // Copié sur ce PC, collé là-bas ; puis l'inverse. L'écran reprend le clavier entre les deux.
+  const invoke = (command, args) =>
+    page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [command, args])
+  await page.getByPlaceholder("Rechercher").click()
+  await invoke("write_clipboard", { text: "copié ici €" })
+  await screen.click({ position: { x: 300, y: 400 } })
+  await until("collage là-bas", 15, async () => {
+    await page.keyboard.press("Control+KeyV")
+    await sleep(500)
+    return received().includes("colle copié ici €")
+  })
+  await page.keyboard.press("Control+KeyC")
+  await until(
+    "copie depuis là-bas",
+    15,
+    async () => (await invoke("read_clipboard")) === "copié là-bas €",
+  )
+
   writeFileSync("C:\\essai\\anime", "")
   await sleep(1500)
   const before = await drawn()
@@ -133,7 +155,11 @@ try {
   // Sans NLA, avec un programme : Windows Server l'ignore sans le rôle Hôte de session, mais la
   // session s'ouvre. `.\` désigne un compte du serveur.
   rmSync("C:\\essai\\bureau.txt")
-  await newDesktop(".\\essai1", { nla: false, program: "notepad.exe" })
+  await newDesktop(".\\essai1", {
+    nla: false,
+    program: "notepad.exe",
+    clipboard: false,
+  })
   await giveSecret(password, false)
   await button("Déconnecter").waitFor({ timeout: 60_000 })
   await sleep(8000)
@@ -146,8 +172,8 @@ try {
   assert.deepEqual(
     saved.map((s) => [s.user, s.port, s.rdp]),
     [
-      ["essai1", 3389, { nla: true, program: "" }],
-      [".\\essai1", 3389, { nla: false, program: "notepad.exe" }],
+      ["essai1", 3389, { nla: true, program: "", clipboard: true }],
+      [".\\essai1", 3389, { nla: false, program: "notepad.exe", clipboard: false }],
     ],
   )
 } catch (error) {

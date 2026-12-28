@@ -10,7 +10,11 @@ public class Essai : Form {
   public Essai(string name) {
     log = @"C:\essai\" + name + ".txt"; Text = name; DoubleBuffered = true; BackColor = Color.White;
     FormBorderStyle = FormBorderStyle.None; WindowState = FormWindowState.Maximized; TopMost = true;
-    KeyPress += (s, e) => { typed += e.KeyChar; Note("touche " + e.KeyChar); Invalidate(new Rectangle(0, 0, 900, 120)); };
+    KeyPress += (s, e) => {
+      // Ctrl+C et Ctrl+V. Ce fichier est lu sans UTF-8 : les accents passent par leur code.
+      if (e.KeyChar == 3) { Clipboard.SetText("copi\u00e9 l\u00e0-bas \u20ac"); return; }
+      if (e.KeyChar == 22) { Note("colle " + Clipboard.GetText()); return; }
+      typed += e.KeyChar; Note("touche " + e.KeyChar); Invalidate(new Rectangle(0, 0, 900, 120)); };
     MouseDown += (s, e) => Note("clic " + e.Button + " " + e.X + " " + e.Y);
     MouseWheel += (s, e) => Note("molette " + e.Delta);
     Resize += (s, e) => { Note("taille " + Width + " " + Height); Invalidate(); };

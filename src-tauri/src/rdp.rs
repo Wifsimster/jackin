@@ -15,6 +15,7 @@ use tauri::{
     async_runtime::JoinHandle,
     ipc::{Channel, InvokeResponseBody},
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::{net::TcpStream, sync::mpsc, time::timeout};
 
 use crate::{
@@ -104,7 +105,11 @@ pub fn start_screen(
 ) -> Result<(), String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let certificates = Certificates::at(folder.join("certificats-rdp.txt"));
-    let Rdp { nla, program } = session.rdp.ok_or("Ce n'est pas une session RDP")?;
+    let Rdp {
+        nla,
+        program,
+        clipboard,
+    } = session.rdp.ok_or("Ce n'est pas une session RDP")?;
     let options = Options {
         host: session.target.host,
         port: session.target.port,
@@ -115,6 +120,7 @@ pub fn start_screen(
         scale: size.scale,
         program,
         nla,
+        clipboard,
         keyboard: keyboard_layout(),
         fingerprint: None,
     };
@@ -155,6 +161,24 @@ pub fn end_screen(screens: State<'_, Screens>, id: String) {
         if let Some(remote) = live.remote {
             remote.close();
         }
+    }
+}
+
+/// L'écran prend le clavier : ce qui a été copié sur ce PC peut s'y coller.
+// `async` : une autre application peut faire attendre le presse-papiers.
+#[tauri::command]
+pub async fn offer_clipboard(app: AppHandle, id: String) {
+    let remote = lock(&app.state::<Screens>().0)
+        .get(&id)
+        .and_then(|live| live.remote.clone());
+    let Some(remote) = remote.filter(|remote| remote.shares_clipboard()) else {
+        return;
+    };
+    // Une erreur signifie surtout que le presse-papiers contient autre chose que du texte.
+    if let Ok(text) = app.clipboard().read_text()
+        && !text.is_empty()
+    {
+        remote.offer(text);
     }
 }
 
@@ -243,6 +267,7 @@ impl Opening {
     async fn attempt(&self, options: Options, secret: Secret) -> Result<End, String> {
         let (ended, mut end) = mpsc::unbounded_channel();
         let (output, events) = (self.output.clone(), self.events.clone());
+        let app = self.app.clone();
         let mut show = Shown::new(&self.app, &self.id);
         let remote = jackin_rdp::open(options, move |event| {
             let _ = match event {
@@ -256,6 +281,12 @@ impl Opening {
                 }
                 jackin_rdp::Event::Cursor(cursor) => {
                     events.send(Event::Pointer(Box::new(cursor.into())))
+                }
+                jackin_rdp::Event::Copied(text) => {
+                    if let Err(error) = app.clipboard().write_text(text) {
+                        tracing::warn!(%error, "texte copié à distance perdu");
+                    }
+                    return;
                 }
                 jackin_rdp::Event::PasswordRefused => {
                     // L'écran distant le dit ; la prochaine connexion le redemandera.

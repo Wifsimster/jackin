@@ -14,6 +14,8 @@ export type Rdp = {
   nla: boolean
   /** Lancé à la place du bureau ; vide pour le bureau. */
   program: string
+  /** Le texte copié passe d'un côté à l'autre. */
+  clipboard: boolean
 }
 
 export type SavedSession = Hop & {

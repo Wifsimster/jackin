@@ -247,6 +247,14 @@ export function SessionForm(props: {
                 PSM.
               </p>
             </div>
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: la case est dans le libellé */}
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={draft.clipboard}
+                onCheckedChange={(clipboard) => set({ clipboard })}
+              />
+              Partager le presse-papiers (texte seulement)
+            </label>
           </>
         ) : (
           <div className="flex flex-col gap-3">

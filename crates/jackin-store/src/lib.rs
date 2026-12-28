@@ -61,6 +61,14 @@ pub struct Rdp {
     /// Lancé à la place du bureau ; vide pour le bureau.
     #[serde(default)]
     pub program: String,
+    /// Le texte copié passe d'un côté à l'autre.
+    #[serde(default = "shared")]
+    pub clipboard: bool,
+}
+
+/// Les sessions d'avant ce réglage partagent le presse-papiers, comme les nouvelles.
+fn shared() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -582,6 +590,7 @@ mod tests {
             rdp: Some(Rdp {
                 nla: false,
                 program: "psm /u bob /a win /c PSM-RDP".into(),
+                clipboard: false,
             }),
             jumps: Vec::new(),
             ..session("bureau", "10.0.0.13")
@@ -589,6 +598,10 @@ mod tests {
         let saved = store.save(desktop).unwrap();
         assert!(text().starts_with("version = 2\n"));
         assert_eq!(Store::open(path.clone()).unwrap().sessions()[1], saved);
+        // Une session de la 0.10.0, sans ce réglage.
+        fs::write(&path, text().replace("clipboard = false\n", "")).unwrap();
+        let old = Store::open(path.clone()).unwrap().sessions()[1].rdp.clone();
+        assert!(old.unwrap().clipboard);
         store.delete(&saved.id).unwrap();
         assert!(text().starts_with("version = 1\n"));
     }

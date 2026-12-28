@@ -2447,6 +2447,7 @@ test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
     .getByLabel("Programme de démarrage")
     .fill("psm /u root /a db /c PSM-SSH")
   await page.getByRole("checkbox", { name: /NLA/ }).click()
+  await page.getByRole("checkbox", { name: /presse-papiers/ }).click()
   await page.screenshot({ path: "test-results/formulaire-rdp.png" })
   await page.getByRole("button", { name: "Se connecter" }).click()
   await page.waitForFunction(() => "paint" in window)
@@ -2460,7 +2461,11 @@ test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
     user: "CORP\\bob",
     auth: { kind: "password" },
     jumps: [],
-    rdp: { nla: false, program: "psm /u root /a db /c PSM-SSH" },
+    rdp: {
+      nla: false,
+      program: "psm /u root /a db /c PSM-SSH",
+      clipboard: false,
+    },
   })
   const screen = page.getByTestId("screen")
   const area = await screen.locator("..").boundingBox()
@@ -2577,11 +2582,19 @@ test("la souris et le clavier vont au Bureau à distance", async ({ page }) => {
     (await gestures(page)).filter((g) => g === "1 57427 1 0").length
   await page.keyboard.press("Control+Alt+End")
   await expect.poll(cad).toBe(1)
+  // Le texte copié entre-temps est proposé à chaque retour sur l'écran.
+  const offers = () =>
+    page.evaluate(
+      () => window.calls.filter((c) => c.command === "offer_clipboard").length,
+    )
+  const offered = await offers()
+  expect(offered).toBeGreaterThan(0)
   await page.keyboard.press("Control+k")
   await page.keyboard.type("suppr")
   await page.keyboard.press("Enter")
   await expect.poll(cad).toBe(2)
   await expect(screen).toBeFocused()
+  expect(await offers()).toBe(offered + 1)
   // En partant dans la palette, le clavier a relâché Ctrl.
   expect(await gestures(page)).toContain("5 0 0 0")
 })

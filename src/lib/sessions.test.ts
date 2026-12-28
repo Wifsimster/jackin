@@ -238,7 +238,11 @@ test("une session du Bureau à distance garde ses réglages, sans clé ni bastio
     port: 3389,
     user: "CORP\\bob",
     auth: { kind: "password" },
-    rdp: { nla: false, program: "psm /u root /a db /c PSM-SSH" },
+    rdp: {
+      nla: false,
+      program: "psm /u root /a db /c PSM-SSH",
+      clipboard: false,
+    },
   }
   expect(address(desktop)).toBe("CORP\\bob@win")
   expect(address({ ...desktop, port: 3390 })).toBe("CORP\\bob@win:3390")
@@ -255,7 +259,7 @@ test("une session du Bureau à distance garde ses réglages, sans clé ni bastio
     port: 3389,
     auth: { kind: "password" },
     jumps: [],
-    rdp: { nla: true, program: "" },
+    rdp: { nla: true, program: "", clipboard: true },
   })
   const back = { ...draft, ...switchProtocol(draft, false) }
   expect(back).toEqual(ssh)

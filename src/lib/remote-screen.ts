@@ -85,7 +85,10 @@ export class RemoteScreen {
       output: new Channel<ArrayBuffer>((tile) => this.draw(tile)),
       events: new Channel<SessionEvent | Pointer>((event) => {
         if (event.type === "pointer") return this.point(event)
-        if (event.type === "connected") this.fit()
+        if (event.type === "connected") {
+          this.fit()
+          this.offerClipboard()
+        }
         onEvent(event)
       }),
     })
@@ -218,6 +221,12 @@ export class RemoteScreen {
     if (down) this.syncLocks(event)
     const code = SCANCODES[event.code]
     if (code) this.send(Kind.Key, code, down ? 1 : 0)
+  }
+
+  /** L'écran a le clavier : ce qui a été copié sur ce PC peut s'y coller. */
+  offerClipboard() {
+    if (document.activeElement === this.canvas)
+      void invoke("offer_clipboard", { id: this.id })
   }
 
   /** Appuie sur ces touches ensemble, puis les relâche. */
