@@ -18,6 +18,7 @@ import {
   listSessions,
   orderAfter,
   rebaseKeys,
+  switchProtocol,
   toDraft,
 } from "./sessions"
 
@@ -228,4 +229,36 @@ test("le formulaire signale ce qui manque", () => {
 test("adresse affichée", () => {
   expect(address({ user: "", host: "h", port: 22 })).toBe("h")
   expect(address({ user: "u", host: "::1", port: 23 })).toBe("u@[::1]:23")
+})
+
+test("une session du Bureau à distance garde ses réglages, sans clé ni bastion", () => {
+  const desktop: SavedSession = {
+    ...emptySession,
+    host: "win",
+    port: 3389,
+    user: "CORP\\bob",
+    auth: { kind: "password" },
+    rdp: { nla: false, program: "psm /u root /a db /c PSM-SSH" },
+  }
+  expect(address(desktop)).toBe("CORP\\bob@win")
+  expect(address({ ...desktop, port: 3390 })).toBe("CORP\\bob@win:3390")
+  expect(fromDraft(toDraft(desktop), desktop)).toEqual(desktop)
+
+  // Ce qui n'a de sens qu'en SSH ne gêne pas, même incomplet.
+  const ssh = {
+    ...toDraft(emptySession),
+    address: "bob@win",
+    jumps: [{ address: "", kind: "key" as const, keyPath: "" }],
+  }
+  const draft = { ...ssh, ...switchProtocol(ssh, true) }
+  expect(fromDraft(draft, emptySession)).toMatchObject({
+    port: 3389,
+    auth: { kind: "password" },
+    jumps: [],
+    rdp: { nla: true, program: "" },
+  })
+  const back = { ...draft, ...switchProtocol(draft, false) }
+  expect(back).toEqual(ssh)
+  // Un port choisi reste.
+  expect(switchProtocol({ ...ssh, port: "2222" }, true).port).toBe("2222")
 })

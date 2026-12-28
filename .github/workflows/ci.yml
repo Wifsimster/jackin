@@ -43,8 +43,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: cargo fmt --all --check
-      - run: cargo clippy -p jackin-core -p jackin-store --all-targets -- -D warnings
-      - run: cargo test -p jackin-core -p jackin-store
+      - run: cargo clippy -p jackin-core -p jackin-store -p jackin-rdp --all-targets -- -D warnings
+      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp
 
   windows:
     needs: version
@@ -61,7 +61,7 @@ jobs:
         with: { components: clippy }
       - uses: swatinem/rust-cache@v2
       - run: npm ci
-      - run: cargo test -p jackin-core -p jackin-store
+      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp
       # L'application embarque l'interface : il faut la construire avant de l'analyser.
       - run: npm run build
       - run: cargo clippy -p jackin --all-targets -- -D warnings
@@ -104,4 +104,24 @@ jobs:
         if: always()
         with:
           name: captures-windows
+          path: windows-e2e/
+
+  windows-rdp:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with: { name: installeur, path: installeur }
+      - name: Se connecter au Bureau à distance de cette machine
+        shell: pwsh
+        run: ./scripts/windows-rdp.ps1
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: captures-rdp
           path: windows-e2e/

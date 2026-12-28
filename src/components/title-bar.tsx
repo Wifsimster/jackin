@@ -1,6 +1,6 @@
 import { CopyIcon, MinusIcon, SquareIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { ItemIcon } from "@/components/item-icon"
+import { ItemIcon, sessionKind } from "@/components/item-icon"
 import {
   isMaximized,
   onWindowButtonHover,
@@ -29,7 +29,7 @@ export function TitleBar({ session }: { session?: SavedSession }) {
       <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground group-data-unfocused/title:opacity-50">
         {session && (
           <>
-            <ItemIcon icon={session.icon} kind="server" />
+            <ItemIcon icon={session.icon} kind={sessionKind(session)} />
             <span className="truncate">{displayName(session)}</span>
           </>
         )}

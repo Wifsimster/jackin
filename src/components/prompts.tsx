@@ -14,6 +14,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   answerPrompt,
+  type CertificatePrompt,
   type HostKeyPrompt,
   type Prompt,
   type QuestionsPrompt,
@@ -35,6 +36,14 @@ export function PromptDialog(props: { prompt: Prompt; onAnswer: OnAnswer }) {
     case "hostKey":
       return (
         <HostKeyDialog
+          onAnswer={(accepted) => onAnswer(accepted ? [] : null)}
+          prompt={prompt}
+        />
+      )
+    case "certificate":
+      return (
+        <CertificateDialog
+          key={prompt.id}
           onAnswer={(accepted) => onAnswer(accepted ? [] : null)}
           prompt={prompt}
         />
@@ -203,6 +212,66 @@ function HostKeyDialog(props: {
           </Button>
           <Button onClick={() => props.onAnswer(true)}>
             Faire confiance et continuer
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function CertificateDialog(props: {
+  prompt: CertificatePrompt
+  onAnswer: (accepted: boolean) => void
+}) {
+  const { host, port, fingerprint, known } = props.prompt
+  const cancel = useRef<HTMLButtonElement>(null)
+  return (
+    <Dialog onOpenChange={(open) => !open && props.onAnswer(false)} open>
+      <DialogPopup initialFocus={cancel} showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>
+            {known
+              ? "Le certificat de ce serveur a changé"
+              : "Premier contact avec ce serveur"}
+          </DialogTitle>
+          <DialogDescription>
+            {known
+              ? "Windows renouvelle de lui-même ce certificat tous les six mois environ. Sinon, un autre serveur se fait peut-être passer pour le tien : ton mot de passe lui serait envoyé."
+              : "Ce PC ne reconnaît pas son certificat, ce qui est courant pour un Bureau à distance. Vérifie l'empreinte : JackIn la retiendra et te préviendra si elle change."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-3 text-sm">
+          <p className="font-mono">
+            {host}:{port}
+          </p>
+          <div className="flex flex-col gap-2 rounded-lg border bg-background p-3 font-mono text-xs">
+            <p className="text-muted-foreground">
+              {known ? "Nouvelle empreinte SHA-256" : "Empreinte SHA-256"}
+            </p>
+            <p className="select-text break-all text-primary">{fingerprint}</p>
+            {known && (
+              <>
+                <p className="text-muted-foreground">Acceptée jusqu'ici</p>
+                <p className="select-text break-all">{known}</p>
+              </>
+            )}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button
+            onClick={() => props.onAnswer(false)}
+            ref={cancel}
+            variant="ghost"
+          >
+            Annuler
+          </Button>
+          <Button
+            onClick={() => props.onAnswer(true)}
+            variant={known ? "destructive" : "default"}
+          >
+            {known
+              ? "Accepter le nouveau certificat"
+              : "Faire confiance et continuer"}
           </Button>
         </DialogFooter>
       </DialogPopup>

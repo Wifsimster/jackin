@@ -22,7 +22,11 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
-use crate::{keys::ssh_folder, vault};
+use crate::{
+    keys::ssh_folder,
+    rdp::{self, Pointer},
+    vault,
+};
 
 #[derive(Default)]
 pub struct Sessions {
@@ -81,6 +85,15 @@ pub enum Event {
         fingerprint: String,
         known_with_other_type: bool,
     },
+    /// Bureau à distance dont ce PC ne reconnaît pas le certificat.
+    Certificate {
+        id: u64,
+        host: String,
+        port: u16,
+        fingerprint: String,
+        /// Celui accepté jusqu'ici, s'il a changé.
+        known: Option<String>,
+    },
     Questions {
         id: u64,
         title: String,
@@ -97,6 +110,8 @@ pub enum Event {
     },
     Connected,
     Reading(Box<Reading>),
+    /// Le pointeur du Bureau à distance a changé.
+    Pointer(Box<Pointer>),
     /// Le serveur ne se prête pas aux mesures.
     MonitorUnavailable,
     Failed {
@@ -108,6 +123,8 @@ pub enum Event {
         status: Option<u32>,
         /// Connexion coupée : personne n'a quitté le shell.
         lost: bool,
+        /// Ce que le serveur en dit, au Bureau à distance.
+        message: Option<String>,
     },
 }
 
@@ -129,6 +146,25 @@ impl WindowPrompter {
         lock(&self.prompts.waiting).insert(id, sender);
         let _ = self.events.send(event(id));
         receiver
+    }
+
+    /// `known` : l'empreinte acceptée jusqu'ici, si le certificat a changé.
+    pub fn accept_certificate(
+        &self,
+        host: &str,
+        port: u16,
+        fingerprint: String,
+        known: Option<String>,
+    ) -> BoxFuture<bool> {
+        let host = host.to_owned();
+        let reply = self.ask(|id| Event::Certificate {
+            id,
+            host,
+            port,
+            fingerprint,
+            known,
+        });
+        Box::pin(async move { matches!(reply.await, Ok(Some(_))) })
     }
 }
 
@@ -235,6 +271,7 @@ pub fn start_session(
                     Event::Closed {
                         status,
                         lost: false,
+                        message: None,
                     }
                 }
                 Ok(End::Lost) => {
@@ -242,6 +279,7 @@ pub fn start_session(
                     Event::Closed {
                         status: None,
                         lost: true,
+                        message: None,
                     }
                 }
                 Err(error) => {
@@ -368,11 +406,13 @@ pub fn answer_prompt(
     }
 }
 
-/// Une frappe, envoyée à `input://localhost/<session>`. Pas une commande : voir `backend.ts`.
+/// Une frappe, ou les gestes faits sur un écran distant, envoyés à `input://localhost/<session>`. Pas une commande : voir `backend.ts`.
 pub fn receive_input(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let id = request.uri().path().trim_start_matches('/').to_owned();
     if let Some(live) = lock(&app.state::<Sessions>().live).get(&id) {
         let _ = live.input.send(Input::Data(request.into_body()));
+    } else {
+        rdp::receive(app, &id, request.body());
     }
     Response::default()
 }

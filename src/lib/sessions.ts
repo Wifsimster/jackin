@@ -26,9 +26,18 @@ export const toItem = (entry: Entry): Item =>
 export const displayName = (session: SavedSession) =>
   session.name || address(session)
 
-export const address = ({ user, host, port }: Omit<Hop, "auth">) => {
-  const name = host.includes(":") && port !== 22 ? `[${host}]` : host
-  return `${user ? `${user}@` : ""}${name}${port === 22 ? "" : `:${port}`}`
+export const SSH_PORT = 22
+export const RDP_PORT = 3389
+
+export const address = ({
+  user,
+  host,
+  port,
+  rdp,
+}: Omit<Hop, "auth"> & Pick<SavedSession, "rdp">) => {
+  const usual = port === (rdp ? RDP_PORT : SSH_PORT)
+  const name = host.includes(":") && !usual ? `[${host}]` : host
+  return `${user ? `${user}@` : ""}${name}${usual ? "" : `:${port}`}`
 }
 
 const compare = new Intl.Collator("fr", { numeric: true, sensitivity: "base" })
@@ -195,6 +204,9 @@ export type Draft = HopDraft & {
   port: string
   user: string
   jumps: HopDraft[]
+  isRdp: boolean
+  nla: boolean
+  program: string
 }
 
 const keyPath = (auth: Auth) => (auth.kind === "key" ? auth.path : "")
@@ -214,7 +226,17 @@ export function toDraft(session: SavedSession): Draft {
       kind: jump.auth.kind,
       keyPath: keyPath(jump.auth),
     })),
+    isRdp: Boolean(session.rdp),
+    nla: session.rdp?.nla ?? true,
+    program: session.rdp?.program ?? "",
   }
+}
+
+/** Change de protocole : le port suit, sauf s'il a été choisi. */
+export const switchProtocol = (draft: Draft, isRdp: boolean) => {
+  const [from, to] = isRdp ? [SSH_PORT, RDP_PORT] : [RDP_PORT, SSH_PORT]
+  const port = draft.port === String(from) ? String(to) : draft.port
+  return { isRdp, port }
 }
 
 export const emptySession: SavedSession = {
@@ -241,6 +263,25 @@ export function fromDraft(
   if (!validPort(port)) return "Port invalide"
   const user = target.user ?? draft.user.trim()
   if (!user) return "Il manque l'utilisateur"
+  const common = {
+    id: session.id,
+    name: draft.name.trim(),
+    icon: draft.icon,
+    folder:
+      draft.folder === null
+        ? session.folder
+        : readFolder(draft.folder, folders),
+    host: target.host,
+    port,
+    user,
+  }
+  if (draft.isRdp)
+    return {
+      ...common,
+      auth: { kind: "password" },
+      jumps: [],
+      rdp: { nla: draft.nla, program: draft.program.trim() },
+    }
   const auth = readAuth(draft)
   if (!auth) return "Choisis une clé privée"
 
@@ -258,20 +299,7 @@ export function fromDraft(
       auth: jumpAuth,
     })
   }
-  return {
-    id: session.id,
-    name: draft.name.trim(),
-    icon: draft.icon,
-    folder:
-      draft.folder === null
-        ? session.folder
-        : readFolder(draft.folder, folders),
-    host: target.host,
-    port,
-    user,
-    auth,
-    jumps,
-  }
+  return { ...common, auth, jumps }
 }
 
 /** Un nom de dossier peut lui-même contenir « / » : les dossiers connus passent d'abord. */

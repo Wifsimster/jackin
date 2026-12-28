@@ -132,6 +132,7 @@ import {
   ComboboxRow,
   ComboboxTrigger,
 } from "@/components/ui/combobox"
+import type { SavedSession } from "@/lib/backend"
 import { cn } from "@/lib/utils"
 
 type Choice = { id: string; label: string; icon: LucideIcon | SimpleIcon }
@@ -294,11 +295,15 @@ const CHOICES = [...PICTOGRAMS, ...LOGOS]
 
 const BY_ID = new Map(CHOICES.map((choice) => [choice.id, choice]))
 
-type Kind = "server" | "folder"
+/** Icône par défaut : un serveur, un écran pour le Bureau à distance, ou un dossier. */
+type Kind = "server" | "monitor" | "folder"
 
 /** Sans icône choisie, ou avec celle d'une version plus récente : l'icône par défaut. */
 const find = (id: string, kind: Kind) =>
   BY_ID.get(id) ?? (BY_ID.get(kind) as Choice)
+
+export const sessionKind = ({ rdp }: Pick<SavedSession, "rdp">): Kind =>
+  rdp ? "monitor" : "server"
 
 export function ItemIcon(props: { icon: string; kind: Kind }) {
   return (

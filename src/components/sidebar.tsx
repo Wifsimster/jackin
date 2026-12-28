@@ -18,7 +18,7 @@ import {
   useEffect,
   useState,
 } from "react"
-import { ItemIcon } from "@/components/item-icon"
+import { ItemIcon, sessionKind } from "@/components/item-icon"
 import {
   type Dragged,
   SideItems,
@@ -172,7 +172,10 @@ export function Sidebar(props: Props) {
                       title={address(tab.session)}
                     >
                       <StatusDot tab={tab} />
-                      <ItemIcon icon={tab.session.icon} kind="server" />
+                      <ItemIcon
+                        icon={tab.session.icon}
+                        kind={sessionKind(tab.session)}
+                      />
                       <span className="truncate">
                         {displayName(tab.session)}
                       </span>
@@ -526,7 +529,7 @@ function SessionRow({
         style={indent}
         title={address(session)}
       >
-        <ItemIcon icon={session.icon} kind="server" />
+        <ItemIcon icon={session.icon} kind={sessionKind(session)} />
         <span className="truncate">{displayName(session)}</span>
         {session.name && (
           <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">

@@ -293,6 +293,7 @@ fn convert(lines: &[Line], home: &Path) -> Imported {
             position: None,
             target,
             jumps,
+            rdp: None,
         });
     }
     imported

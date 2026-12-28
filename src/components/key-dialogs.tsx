@@ -299,7 +299,7 @@ export function InstallKeyDialog(props: {
   const [prompts, onEvent] = usePrompts(props.onNotice)
   // Sans utilisateur, une session importée ne peut pas encore se connecter.
   const sessions = props.sessions
-    .filter((session) => session.user)
+    .filter((session) => session.user && !session.rdp)
     .sort((a, b) => displayName(a).localeCompare(displayName(b), "fr"))
   return (
     <FormDialog

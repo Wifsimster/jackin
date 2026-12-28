@@ -8,6 +8,7 @@ import {
   FolderPlusIcon,
   ImportIcon,
   InfoIcon,
+  KeyboardIcon,
   KeyRoundIcon,
   PanelLeftIcon,
   PlusIcon,
@@ -32,6 +33,7 @@ import {
   PromptDialog,
   type Question,
 } from "@/components/prompts"
+import { ScreenView } from "@/components/screen-view"
 import { SessionForm } from "@/components/session-form"
 import { SettingsDialog } from "@/components/settings-dialog"
 import { Sidebar } from "@/components/sidebar"
@@ -139,6 +141,8 @@ export function App() {
   /** Onglet dans lequel on cherche. */
   const [searching, setSearching] = useState<number | null>(null)
   const readers = useRef(new Map<number, () => string>())
+  /** Envoie des touches à un Bureau à distance. */
+  const pressers = useRef(new Map<number, (...codes: string[]) => void>())
   const nextId = useRef(1)
 
   const fail = (reason: unknown) => setNotice(String(reason))
@@ -475,9 +479,10 @@ export function App() {
           status: "ended",
           prompt: null,
           message:
-            event.status === null
+            event.message ??
+            (event.status === null
               ? "Session terminée"
-              : `Session terminée (code ${event.status})`,
+              : `Session terminée (code ${event.status})`),
         })
       default:
         return patch(id, { prompt: event })
@@ -490,7 +495,7 @@ export function App() {
     if (!live || portable) return run()
     setQuestion({
       title: `Installer la ${update} ?`,
-      description: `JackIn va redémarrer et couper ${live} session${live > 1 ? "s" : ""} SSH.`,
+      description: `JackIn va redémarrer et couper ${live} session${live > 1 ? "s" : ""}.`,
       action: "Installer",
       onAccept: run,
     })
@@ -541,6 +546,10 @@ export function App() {
     },
     onClose: close,
   }
+  /** La session affichée, si elle a un terminal. */
+  const terminal = active?.session.rdp ? undefined : active
+  const press = (...codes: string[]) =>
+    active && pressers.current.get(active.id)?.(...codes)
   const shortcuts: Record<Shortcut, () => void> = {
     palette: () => setPalette(!palette),
     next: () => step(1),
@@ -548,7 +557,7 @@ export function App() {
     new: () => showForm(emptySession),
     close: () => active && close(active.id),
     sidebar: () => setSidebar(!sidebar),
-    search: () => active && setSearching(active.id),
+    search: () => terminal && setSearching(terminal.id),
     split: toggleSplit,
     settings: () => setSetup(true),
   }
@@ -601,16 +610,28 @@ export function App() {
       shortcut: keys.split,
       run: shortcuts.split,
     },
-    active?.opened && {
+    active?.status === "connected" &&
+      active.session.rdp && {
+        name: "Envoyer Ctrl+Alt+Suppr",
+        Icon: KeyboardIcon,
+        run: () => press("ControlLeft", "AltLeft", "Delete"),
+      },
+    active?.status === "connected" &&
+      active.session.rdp && {
+        name: "Envoyer la touche Windows",
+        Icon: KeyboardIcon,
+        run: () => press("MetaLeft"),
+      },
+    terminal?.opened && {
       name: "Rechercher dans le terminal",
       Icon: TextSearchIcon,
       shortcut: keys.search,
       run: shortcuts.search,
     },
-    active?.opened && {
+    terminal?.opened && {
       name: "Enregistrer l'affichage dans un fichier",
       Icon: SaveIcon,
-      run: () => void saveOutput(active).catch(fail),
+      run: () => void saveOutput(terminal).catch(fail),
     },
     active?.status === "ended" && {
       name: "Reconnecter",
@@ -735,7 +756,21 @@ export function App() {
                 tab={tab}
               >
                 {tab.status !== "idle" &&
-                  (tab.opened || tab.status !== "failed") && (
+                  (tab.opened || tab.status !== "failed") &&
+                  (tab.session.rdp ? (
+                    <ScreenView
+                      active={tab === active}
+                      attempt={tab.attempt}
+                      focusKey={view}
+                      onEvent={(event) => onEvent(tab.id, event)}
+                      onPress={(press) => {
+                        if (press) pressers.current.set(tab.id, press)
+                        else pressers.current.delete(tab.id)
+                      }}
+                      saved={tab.session}
+                      visible={shown.has(tab.id)}
+                    />
+                  ) : (
                     <TerminalView
                       active={tab === active}
                       attempt={tab.attempt}
@@ -754,7 +789,7 @@ export function App() {
                       settings={settings}
                       visible={shown.has(tab.id)}
                     />
-                  )}
+                  ))}
                 {shown.has(tab.id) && tab.status === "idle" && (
                   <Idle
                     focused={tab === active}

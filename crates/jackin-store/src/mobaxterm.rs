@@ -5,7 +5,7 @@
 
 use std::{collections::HashMap, path::Path};
 
-use crate::{Auth, Hop, SavedSession};
+use crate::{Auth, Hop, Rdp, SavedSession};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Imported {
@@ -38,7 +38,7 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
                 .collect();
         } else if let Some((name, fields)) = split_session(line) {
             match read(&fields, &users, home) {
-                Ok((target, jumps)) => imported.sessions.push(SavedSession {
+                Ok((target, jumps, rdp)) => imported.sessions.push(SavedSession {
                     id: String::new(),
                     name: unescape(name),
                     icon: String::new(),
@@ -46,6 +46,7 @@ pub fn parse(bytes: &[u8], home: &Path) -> Imported {
                     position: None,
                     target,
                     jumps,
+                    rdp,
                 }),
                 Err(kind) => imported.skipped.push(kind),
             }
@@ -91,16 +92,21 @@ fn read(
     fields: &[&str],
     users: &HashMap<&str, &str>,
     home: &Path,
-) -> Result<(Hop, Vec<Hop>), &'static str> {
+) -> Result<(Hop, Vec<Hop>, Option<Rdp>), &'static str> {
     let field = |index: usize| fields.get(index).copied().unwrap_or_default().trim();
-    match field(0) {
-        "0" => {}
-        "4" => return Err("RDP"),
+    let is_rdp = match field(0) {
+        "0" => false,
+        "4" => true,
         "5" => return Err("VNC"),
         "7" => return Err("SFTP"),
         "11" => return Err("Navigateur"),
         _ => return Err("Autre type"),
+    };
+    // Sans sa passerelle SSH ou RDP, la session ne joindrait pas le serveur.
+    if is_rdp && !(field(13).is_empty() && field(20).is_empty()) {
+        return Err("RDP par une passerelle");
     }
+    let default_port = if is_rdp { 3389 } else { 22 };
     let hop = |host: &str, port: &str, user: &str, key: &str| {
         let named = user
             .trim()
@@ -108,8 +114,16 @@ fn read(
             .and_then(|u| u.strip_suffix(']'));
         // Identifiant absent du fichier : à compléter à la première connexion.
         let user = named.map_or(user, |name| users.get(name).copied().unwrap_or_default());
-        hop(host, port, user, key, home)
+        hop(host, port, default_port, user, key, home)
     };
+    if is_rdp {
+        let target = hop(field(1), field(2), field(3), "").ok_or("RDP incomplète")?;
+        let rdp = Rdp {
+            nla: field(24) != "0",
+            program: unescape(field(12)),
+        };
+        return Ok((target, Vec::new(), Some(rdp)));
+    }
     let target = hop(field(1), field(2), field(3), field(14)).ok_or("SSH incomplète")?;
     // Un bastion par position ; ports, utilisateurs et clés peuvent manquer.
     let list = |index: usize| field(index).split("__PIPE__").collect::<Vec<_>>();
@@ -129,16 +143,23 @@ fn read(
             Some(jump)
         })
         .collect();
-    Ok((target, jumps))
+    Ok((target, jumps, None))
 }
 
-fn hop(host: &str, port: &str, user: &str, key: &str, home: &Path) -> Option<Hop> {
+fn hop(
+    host: &str,
+    port: &str,
+    default_port: u16,
+    user: &str,
+    key: &str,
+    home: &Path,
+) -> Option<Hop> {
     let host = unescape(host.trim());
     if host.is_empty() {
         return None;
     }
     let port = match port.trim() {
-        "" => 22,
+        "" => default_port,
         port => port.parse().ok().filter(|port| *port != 0)?,
     };
     let user = match user.trim() {
@@ -207,10 +228,10 @@ mod tests {
              Deck=#109#0%192.168.137.40%2222%deck%%0%0%%%%%0%0%0%_CurrentDrive_:\\cles\\deck.ppk%%-1{TAIL}\r\n\
              \r\n[Bookmarks_1]\r\nSubRep=Prod\\Données\r\nImgNum=41\r\n\
              via=; logout#109#0%db%22%root%%-1%-1%%b1__PIPE__b2%22__PIPE__2200%alice__PIPE__%0%0%0%_ProfileDir_\\.ssh\\id%__PIPE___ProfileDir_\\.ssh\\b2%-1{TAIL}\r\n\
-             bureau= #91#4%win%3389%bob%0%0{TAIL}\r\n\
+             salle= #131#5%ecran%5900%-1{TAIL}\r\n\
              [Misc]\r\npiege= #109#0%ailleurs%22%x{TAIL}\r\n"
         ));
-        assert_eq!(imported.skipped, ["RDP"]);
+        assert_eq!(imported.skipped, ["VNC"]);
         let [reference, deck, via] = imported.sessions.as_slice() else {
             panic!("{imported:#?}");
         };
@@ -262,6 +283,32 @@ mod tests {
         assert_eq!(first.jumps, [password("b", 22, "root")]);
         assert_eq!(second.target.user, "");
         assert!(!format!("{imported:?}").contains("c2VjcmV0"));
+    }
+
+    #[test]
+    fn remote_desktops_keep_their_program_and_login_mode() {
+        let imported = import(
+            "[Bookmarks]\r\nSubRep=\r\n\
+             bureau= #91#4%win%%CORP\\bob%0%0%0%0%-1%0%0%-1%%%%%0%0%%-1%%-1%-1%0%-1%0#\r\n\
+             psm= #91#4%psm%3390%bob%0%0%0%0%-1%0%0%-1%psm /u root /a db /c PSM-SSH%%%%0%0%%-1%%-1%-1%0%0%0#\r\n\
+             loin= #91#4%win%3389%bob%0%0%0%0%-1%0%0%-1%%bastion%22%bob%0%0%%-1%%-1#\r\n\
+             ancienne= #91#4%vieux%3389%bob%0#\r\n",
+        );
+        assert_eq!(imported.skipped, ["RDP par une passerelle"]);
+        let [desktop, psm, old] = imported.sessions.as_slice() else {
+            panic!("{imported:#?}");
+        };
+        assert_eq!(desktop.target, password("win", 3389, r"CORP\bob"));
+        let rdp = |nla, program: &str| {
+            Some(Rdp {
+                nla,
+                program: program.into(),
+            })
+        };
+        assert_eq!(desktop.rdp, rdp(true, ""));
+        assert_eq!(psm.target.port, 3390);
+        assert_eq!(psm.rdp, rdp(false, "psm /u root /a db /c PSM-SSH"));
+        assert_eq!(old.rdp, rdp(true, ""));
     }
 
     #[test]

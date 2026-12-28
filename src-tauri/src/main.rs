@@ -5,7 +5,10 @@ mod diagnostics;
 mod journal;
 mod keys;
 mod library;
+mod rdp;
 mod sessions;
+#[cfg(windows)]
+mod shared;
 mod system;
 mod updates;
 mod vault;
@@ -38,6 +41,7 @@ fn main() {
         .manage(started)
         .manage(sessions::Sessions::default())
         .manage(updates::Updates::default())
+        .manage(rdp::Screens::default())
         .setup(|app| {
             journal::start(app.handle());
             vault::init();
@@ -79,6 +83,8 @@ fn main() {
             library::pick_import,
             library::import_sessions,
             library::import_ssh_config,
+            rdp::start_screen,
+            rdp::end_screen,
             sessions::start_session,
             sessions::test_session,
             sessions::answer_prompt,

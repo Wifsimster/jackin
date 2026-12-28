@@ -8,6 +8,14 @@ export type Auth =
 
 export type Hop = { host: string; port: number; user: string; auth: Auth }
 
+/** Ce qu'une session du Bureau à distance a de plus. */
+export type Rdp = {
+  /** Le serveur vérifie le mot de passe avant d'ouvrir l'écran. */
+  nla: boolean
+  /** Lancé à la place du bureau ; vide pour le bureau. */
+  program: string
+}
+
 export type SavedSession = Hop & {
   /** Vide tant que la session n'est pas enregistrée. */
   id: string
@@ -18,6 +26,8 @@ export type SavedSession = Hop & {
   /** Place dans le dossier, absente tant que son ordre n'a pas été choisi. */
   position?: number
   jumps: Hop[]
+  /** Absent pour une session SSH. */
+  rdp?: Rdp
 }
 
 export type SavedFolder = { path: string[]; icon: string; position?: number }
@@ -53,7 +63,32 @@ export type SecretPrompt = {
   refused: boolean
 }
 
-export type Prompt = HostKeyPrompt | QuestionsPrompt | SecretPrompt
+/** Bureau à distance dont ce PC ne reconnaît pas le certificat. */
+export type CertificatePrompt = {
+  type: "certificate"
+  id: number
+  host: string
+  port: number
+  fingerprint: string
+  /** Celle acceptée jusqu'ici, si le certificat a changé. */
+  known: string | null
+}
+
+export type Prompt =
+  HostKeyPrompt | CertificatePrompt | QuestionsPrompt | SecretPrompt
+
+/** Pointeur du Bureau à distance ; sans image, la flèche habituelle. */
+export type Pointer = {
+  type: "pointer"
+  visible: boolean
+  image: {
+    width: number
+    height: number
+    x: number
+    y: number
+    rgba: number[]
+  } | null
+}
 
 /** Mesures du serveur : octets, octets par seconde, et parts de 0 à 1. */
 export type Reading = {
@@ -80,8 +115,16 @@ export type SessionEvent =
   | { type: "connected" }
   /** `temporary` : réessayer plus tard peut suffire. */
   | { type: "failed"; message: string; temporary?: boolean }
-  /** `lost` : connexion coupée, personne n'a quitté le shell. */
-  | { type: "closed"; status: number | null; lost?: boolean }
+  /**
+   * `lost` : connexion coupée, personne n'a quitté le shell. `message` : ce qu'en dit un Bureau à
+   * distance.
+   */
+  | {
+      type: "closed"
+      status: number | null
+      lost?: boolean
+      message?: string | null
+    }
 
 export type ImportReport = {
   added: number
