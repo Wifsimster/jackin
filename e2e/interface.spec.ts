@@ -2502,8 +2502,13 @@ test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
     { id: 4, answers: [], remember: false },
   ])
 
+  // La première image tarde, le temps que Windows ouvre la session : l'écran a déjà la bonne taille,
+  // et la redemander ferait tout rouvrir.
+  await page.evaluate(() => window.emit({ type: "connected" }))
+  await page.waitForTimeout(600)
+  expect((await gestures(page)).filter((g) => g.startsWith("6 "))).toEqual([])
+
   await page.evaluate(({ width, height }) => {
-    window.emit({ type: "connected" })
     window.paint([width, height], [0, 0, width, height], [0, 90, 158, 255])
     window.paint([width, height], [100, 50, 20, 10], [255, 0, 0, 255])
   }, size)

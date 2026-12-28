@@ -70,7 +70,10 @@ try {
   await page.getByText("Ce n'est pas le bon").waitFor()
   await giveSecret(password, true)
   await button("Déconnecter").waitFor()
+  await sleep(5000)
+  await shot("2-ouverture")
   await until("bureau ouvert", 120, () => received().includes("ouverte"))
+  assert.equal(await button("Reconnecter").count(), 0, "la session s'est fermée")
   await sleep(2000)
   await shot("2-bureau")
 
