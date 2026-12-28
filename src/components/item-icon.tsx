@@ -35,6 +35,7 @@ import {
   GitBranchIcon,
   GlobeIcon,
   GraduationCapIcon,
+  Grid2X2Icon,
   HardDriveIcon,
   HeartIcon,
   HospitalIcon,
@@ -73,6 +74,53 @@ import {
   WrenchIcon,
   ZapIcon,
 } from "lucide-react"
+import {
+  type SimpleIcon,
+  siAlmalinux,
+  siAlpinelinux,
+  siApple,
+  siArchlinux,
+  siCentos,
+  siCitrix,
+  siDebian,
+  siDocker,
+  siFedora,
+  siFreebsd,
+  siGentoo,
+  siHomeassistant,
+  siK3s,
+  siKalilinux,
+  siKubernetes,
+  siLinux,
+  siLinuxcontainers,
+  siLinuxmint,
+  siManjaro,
+  siMikrotik,
+  siNixos,
+  siNutanix,
+  siOpenbsd,
+  siOpenmediavault,
+  siOpenstack,
+  siOpensuse,
+  siOpenwrt,
+  siOpnsense,
+  siPfsense,
+  siPortainer,
+  siProxmox,
+  siQemu,
+  siRancher,
+  siRaspberrypi,
+  siRedhat,
+  siRedhatopenshift,
+  siRockylinux,
+  siSuse,
+  siTruenas,
+  siUbiquiti,
+  siUbuntu,
+  siUnraid,
+  siVirtualbox,
+  siVmware,
+} from "simple-icons"
 import { Button } from "@/components/ui/button"
 import {
   Combobox,
@@ -84,11 +132,85 @@ import {
   ComboboxRow,
   ComboboxTrigger,
 } from "@/components/ui/combobox"
+import { cn } from "@/lib/utils"
 
-type Choice = { id: string; label: string; Icon: LucideIcon }
+type Choice = { id: string; label: string; icon: LucideIcon | SimpleIcon }
 
-/** Les identifiants sont enregistrés avec les sessions : ne pas les renommer. */
-const CHOICES: Choice[] = (
+/** Un logo n'a qu'une couleur, comme les autres icônes. */
+function Glyph(props: { choice: Choice; className?: string }) {
+  const { id, icon } = props.choice
+  if (!("path" in icon)) {
+    const Icon = icon
+    return <Icon className={props.className} />
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn(`logo-${id}`, props.className)}
+      fill="currentColor"
+      height={24}
+      viewBox="0 0 24 24"
+      width={24}
+    >
+      <path d={icon.path} />
+    </svg>
+  )
+}
+
+/**
+ * Les logos réduits à un mot (Synology, QNAP, Cisco) sont illisibles à cette
+ * taille : VMware est la seule exception.
+ */
+const LOGOS: Choice[] = (
+  [
+    ["proxmox", "Proxmox, hyperviseur", siProxmox],
+    ["vmware", "VMware, hyperviseur", siVmware],
+    ["virtualbox", "VirtualBox, hyperviseur", siVirtualbox],
+    ["qemu", "QEMU, KVM, hyperviseur", siQemu],
+    ["citrix", "Citrix, hyperviseur", siCitrix],
+    ["nutanix", "Nutanix, hyperviseur", siNutanix],
+    ["openstack", "OpenStack, cloud", siOpenstack],
+    ["lxc", "LXC, Incus, conteneurs Linux", siLinuxcontainers],
+    ["docker", "Docker", siDocker],
+    ["kubernetes", "Kubernetes", siKubernetes],
+    ["k3s", "K3s", siK3s],
+    ["openshift", "OpenShift", siRedhatopenshift],
+    ["rancher", "Rancher", siRancher],
+    ["portainer", "Portainer", siPortainer],
+    ["linux", "Linux", siLinux],
+    ["debian", "Debian", siDebian],
+    ["ubuntu", "Ubuntu", siUbuntu],
+    ["redhat", "Red Hat", siRedhat],
+    ["rocky", "Rocky Linux", siRockylinux],
+    ["alma", "AlmaLinux", siAlmalinux],
+    ["centos", "CentOS", siCentos],
+    ["fedora", "Fedora", siFedora],
+    ["suse", "SUSE", siSuse],
+    ["opensuse", "openSUSE", siOpensuse],
+    ["arch", "Arch Linux", siArchlinux],
+    ["manjaro", "Manjaro", siManjaro],
+    ["alpine", "Alpine Linux", siAlpinelinux],
+    ["nixos", "NixOS", siNixos],
+    ["gentoo", "Gentoo", siGentoo],
+    ["mint", "Linux Mint", siLinuxmint],
+    ["kali", "Kali Linux", siKalilinux],
+    ["raspberry-pi", "Raspberry Pi", siRaspberrypi],
+    ["freebsd", "FreeBSD", siFreebsd],
+    ["openbsd", "OpenBSD", siOpenbsd],
+    ["apple", "Apple, macOS", siApple],
+    ["truenas", "TrueNAS, NAS", siTruenas],
+    ["unraid", "Unraid, NAS", siUnraid],
+    ["openmediavault", "openmediavault, NAS", siOpenmediavault],
+    ["opnsense", "OPNsense, pare-feu", siOpnsense],
+    ["pfsense", "pfSense, pare-feu", siPfsense],
+    ["openwrt", "OpenWrt, routeur", siOpenwrt],
+    ["mikrotik", "MikroTik, routeur", siMikrotik],
+    ["ubiquiti", "Ubiquiti, UniFi", siUbiquiti],
+    ["home-assistant", "Home Assistant, domotique", siHomeassistant],
+  ] as const
+).map(([id, label, icon]) => ({ id, label, icon }))
+
+const PICTOGRAMS: Choice[] = (
   [
     ["server", "Serveur", ServerIcon],
     ["folder", "Dossier", FolderIcon],
@@ -162,8 +284,13 @@ const CHOICES: Choice[] = (
     ["coffee", "Café", CoffeeIcon],
     ["leaf", "Feuille", LeafIcon],
     ["ghost", "Fantôme", GhostIcon],
+    // simple-icons ne contient pas le logo de Windows.
+    ["windows", "Windows", Grid2X2Icon],
   ] as const
-).map(([id, label, Icon]) => ({ id, label, Icon }))
+).map(([id, label, icon]) => ({ id, label, icon }))
+
+/** Les identifiants sont enregistrés avec les sessions : ne pas les renommer. */
+const CHOICES = [...PICTOGRAMS, ...LOGOS]
 
 const BY_ID = new Map(CHOICES.map((choice) => [choice.id, choice]))
 
@@ -174,8 +301,12 @@ const find = (id: string, kind: Kind) =>
   BY_ID.get(id) ?? (BY_ID.get(kind) as Choice)
 
 export function ItemIcon(props: { icon: string; kind: Kind }) {
-  const { Icon } = find(props.icon, props.kind)
-  return <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+  return (
+    <Glyph
+      choice={find(props.icon, props.kind)}
+      className="size-3.5 shrink-0 text-muted-foreground"
+    />
+  )
 }
 
 const COLUMNS = 8
@@ -199,13 +330,13 @@ export function IconPicker(props: {
         render={<Button size="icon" variant="outline" />}
         title={`Icône : ${current.label}`}
       >
-        <current.Icon />
+        <Glyph choice={current} />
       </ComboboxTrigger>
       <ComboboxPopup aria-label="Choisir une icône">
         <div className="border-b p-2">
           <ComboboxInput
             aria-label="Rechercher une icône"
-            placeholder="Rechercher une icône"
+            placeholder="Proxmox, Debian, routeur…"
             showTrigger={false}
           />
         </div>
@@ -234,7 +365,7 @@ function Rows() {
           title={choice.label}
           value={choice}
         >
-          <choice.Icon className="size-4" />
+          <Glyph choice={choice} className="size-4" />
         </ComboboxPrimitive.Item>
       ))}
     </ComboboxRow>
