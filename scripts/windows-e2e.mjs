@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as sleep } from "node:timers/promises"
+import { expect } from "@playwright/test"
 import { closedWindow, openedWindow } from "./windows-page.mjs"
 
 /** Au-delà, la version est refusée. Valeurs et mesures de départ dans docs/PLAN.md. */
@@ -83,7 +84,8 @@ function compare(measures) {
 try {
   await page.getByLabel("Serveur").fill(`${process.env.USERNAME}@127.0.0.1`)
   const key = page.getByLabel("Clé privée", { exact: true })
-  assert.match(await key.inputValue(), /id_ed25519$/)
+  // Remplie un instant après l'ouverture du formulaire.
+  await expect(key).toHaveValue(/id_ed25519$/)
   await page.getByLabel("Nom").fill("ce PC")
   await shot("1-formulaire")
   // Le test ne retient que l'empreinte : la passphrase sera redemandée.
