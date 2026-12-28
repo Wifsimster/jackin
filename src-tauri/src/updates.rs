@@ -5,7 +5,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
-const INTERVAL: Duration = Duration::from_secs(6 * 3600);
+const INTERVAL: Duration = Duration::from_secs(15 * 60);
 const DOWNLOADS: &str = "https://github.com/DamienBattistella/jackin-releases/releases/latest";
 
 /// Mise à jour téléchargée et vérifiée, en attente de l'accord de l'utilisateur.

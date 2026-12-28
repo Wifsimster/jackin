@@ -54,7 +54,7 @@ Le titre du commit décide de la suite, sous la forme `type(zone): description` 
 - Fusionner les PR en « squash » : leur titre devient celui du commit. `titre.yml` le vérifie.
 - La version n'est écrite nulle part dans le code : elle vient du dernier tag. Une application compilée sur un PC affiche 0.0.0.
 
-Les applications installées proposent la nouvelle version d'elles-mêmes : elles ne lisent que `jackin-releases`, qui doit donc rester public et à la même adresse.
+Les applications installées cherchent la nouvelle version au démarrage puis toutes les 15 minutes, et la proposent d'elles-mêmes : elles ne lisent que `jackin-releases`, qui doit donc rester public et à la même adresse.
 
 | Secret | Rôle |
 |---|---|
