@@ -66,4 +66,4 @@ Si la publication échoue après la création du tag, corriger la cause, supprim
 
 ## Diagnostiquer
 
-« À propos » → « Ouvrir le journal » montre `%LOCALAPPDATA%\dev.jackin.app\logs\jackin.log`. Il contient des noms de serveurs et d'utilisateurs, jamais de mot de passe ni de passphrase.
+Réglages → « À propos » → « Ouvrir le journal » montre `%LOCALAPPDATA%\dev.jackin.app\logs\jackin.log`. Il contient des noms de serveurs et d'utilisateurs, jamais de mot de passe ni de passphrase.

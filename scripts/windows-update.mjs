@@ -10,7 +10,8 @@ if (action === "install") {
   // L'installeur ferme l'application : la réponse au clic peut ne jamais revenir.
   await install.click({ noWaitAfter: true }).catch(() => {})
 } else {
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "À propos" }).click()
   const title = page.getByRole("heading", { name: /^JackIn \d/ })
   assert.equal(await title.innerText(), `JackIn ${expected}`)
   await page.screenshot({ path: "windows-e2e/version-installee.png" })

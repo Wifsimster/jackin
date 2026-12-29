@@ -60,6 +60,10 @@ const inWindow = (question) =>
     (command) => window.__TAURI_INTERNALS__.invoke(command, { label: "main" }),
     `plugin:window|${question}`,
   )
+async function openAbout() {
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "À propos" }).click()
+}
 /** Fait un vrai geste et retourne la réponse de windows-hand.ps1. */
 async function openHand() {
   const { stdin, stdout } = spawn("pwsh", ["-NoProfile", "-File", "scripts/windows-hand.ps1"], {
@@ -137,7 +141,7 @@ try {
   assert.equal(await inWindow("is_maximized"), true)
   await hand("photo windows-e2e/barre-de-titre-agrandie.png")
   // Un dialogue bloque la page, jamais la fenêtre.
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await openAbout()
   await page.locator("dl").waitFor()
   await hand(`clic ${await center(shrink)}`)
   await grow.waitFor()
@@ -197,7 +201,7 @@ try {
     reactionMs: Math.max(seen.form - left, seen.back - returned),
     interruptMs: seen.prompt - interrupted,
   })
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await openAbout()
   await page.locator("dd").first().waitFor()
   console.log(await page.locator("dl").innerText())
   await shot("3-mesures")
