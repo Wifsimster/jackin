@@ -136,7 +136,7 @@ La CI Windows refuse une version qui dépasse une de ces limites (`scripts/windo
 | Changer de vue pendant l'affichage de 500 Mo | 0,1 s | 2 s |
 | Ctrl+C pendant l'affichage de 500 Mo | 0,1 s ; processeur occupé exprès, plus d'1 s dans 8 essais sur 100 (36 en 0.6.2) | 5 s |
 
-À relever sur un vrai PC avec « À propos » → « Copier les mesures », pour fixer l'objectif réel.
+À relever sur un vrai PC avec Réglages → « À propos » → « Copier les mesures », pour fixer l'objectif réel.
 
 ## Versions vérifiées (npm / crates.io, 2026-12-22)
 ### Outils

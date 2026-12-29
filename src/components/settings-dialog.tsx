@@ -3,6 +3,7 @@ import { RadioGroup } from "@base-ui/react/radio-group"
 import { Tabs } from "@base-ui/react/tabs"
 import { MinusIcon, PlusIcon } from "lucide-react"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
+import { AboutPanel } from "@/components/about-panel"
 import { SuggestInput } from "@/components/suggest-input"
 import { Button } from "@/components/ui/button"
 import {
@@ -38,7 +39,8 @@ const FONTS = [
   "Courier New",
   "Lucida Console",
 ]
-const TABS = ["Terminal", "Comportement", "Raccourcis"] as const
+const TABS = ["Terminal", "Comportement", "Raccourcis", "À propos"] as const
+export type SettingsTab = (typeof TABS)[number]
 const NUMBER = new Intl.NumberFormat("fr")
 
 type Props = {
@@ -48,9 +50,16 @@ type Props = {
 
 /** Chaque réglage s'applique tout de suite, y compris aux terminaux ouverts. */
 export function SettingsDialog(
-  props: Props & { onReset: () => void; onClose: () => void },
+  props: Props & {
+    /** Onglet montré à l'ouverture. */
+    tab: SettingsTab
+    portable: boolean
+    onReset: () => void
+    onClose: () => void
+  },
 ) {
   const { settings, onChange } = props
+  const [tab, setTab] = useState(props.tab)
   return (
     <Dialog onOpenChange={(open) => !open && props.onClose()} open>
       <DialogPopup className="max-w-xl" closeProps={{ "aria-label": "Fermer" }}>
@@ -62,9 +71,10 @@ export function SettingsDialog(
         </DialogHeader>
         <Tabs.Root
           className="flex min-h-0 flex-col"
-          defaultValue={TABS[0]}
+          onValueChange={setTab}
           // Hauteur fixe : les boutons ne bougent pas d'un onglet à l'autre.
           style={{ height: "27rem" }}
+          value={tab}
         >
           <Tabs.List className="mx-6 mb-4 w-auto" render={<SegmentedControl />}>
             {TABS.map((tab) => (
@@ -87,12 +97,17 @@ export function SettingsDialog(
             <Tabs.Panel className="outline-none" value="Raccourcis">
               <Keys onChange={onChange} settings={settings} />
             </Tabs.Panel>
+            <Tabs.Panel className="outline-none" value="À propos">
+              <AboutPanel portable={props.portable} />
+            </Tabs.Panel>
           </DialogPanel>
         </Tabs.Root>
         <DialogFooter>
-          <Button onClick={props.onReset} variant="ghost">
-            Tout rétablir
-          </Button>
+          {tab !== "À propos" && (
+            <Button onClick={props.onReset} variant="ghost">
+              Tout rétablir
+            </Button>
+          )}
           <Button onClick={props.onClose}>Terminé</Button>
         </DialogFooter>
       </DialogPopup>

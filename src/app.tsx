@@ -20,7 +20,6 @@ import {
   UnplugIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
-import { AboutDialog } from "@/components/about-dialog"
 import { BackupsDialog } from "@/components/backups-dialog"
 import { ErrorMessage } from "@/components/error-message"
 import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
@@ -35,7 +34,7 @@ import {
 } from "@/components/prompts"
 import { ScreenView } from "@/components/screen-view"
 import { SessionForm } from "@/components/session-form"
-import { SettingsDialog } from "@/components/settings-dialog"
+import { SettingsDialog, type SettingsTab } from "@/components/settings-dialog"
 import { Sidebar } from "@/components/sidebar"
 import { newTab, StatusDot, type Tab } from "@/components/status"
 import { TerminalView } from "@/components/terminal-view"
@@ -124,8 +123,8 @@ export function App() {
   const [backups, setBackups] = useState(false)
   const [settings, changeSettings, resetSettings] = useSettings()
   const keys = settings.shortcuts
-  const [setup, setSetup] = useState(false)
-  const [about, setAbout] = useState(false)
+  /** Onglet des réglages, s'ils sont ouverts. */
+  const [setup, setSetup] = useState<SettingsTab | null>(null)
   const [palette, setPalette] = useState(false)
   const [update, setUpdate] = useState<string | null>(null)
   const [portable, setPortable] = useState(false)
@@ -559,7 +558,7 @@ export function App() {
     sidebar: () => setSidebar(!sidebar),
     search: () => terminal && setSearching(terminal.id),
     split: toggleSplit,
-    settings: () => setSetup(true),
+    settings: () => setSetup("Terminal"),
   }
   const saveOutput = async (tab: Tab) => {
     const text = readers.current.get(tab.id)?.()
@@ -685,7 +684,7 @@ export function App() {
     {
       name: "À propos et mesures",
       Icon: InfoIcon,
-      run: () => setAbout(true),
+      run: () => setSetup("À propos"),
     },
   ].filter((action): action is Action => Boolean(action))
 
@@ -920,14 +919,6 @@ export function App() {
             {active.status === "connected" ? "Déconnecter" : "Fermer"}
           </Button>
         )}
-        <Button
-          aria-label="À propos et mesures"
-          onClick={() => setAbout(true)}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <InfoIcon />
-        </Button>
       </footer>
 
       {palette && (
@@ -968,17 +959,14 @@ export function App() {
       {setup && (
         <SettingsDialog
           onChange={changeSettings}
-          onClose={() => setSetup(false)}
+          onClose={() => setSetup(null)}
           onReset={resetSettings}
+          portable={portable}
           settings={settings}
+          tab={setup}
         />
       )}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
-      <AboutDialog
-        onClose={() => setAbout(false)}
-        open={about}
-        portable={portable}
-      />
     </div>
   )
 }

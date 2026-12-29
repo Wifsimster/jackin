@@ -728,6 +728,10 @@ const shown = (page: Page) =>
   page
     .getByRole("region", { name: "Sessions ouvertes" })
     .locator("[aria-current]")
+async function openAbout(page: Page) {
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "À propos" }).click()
+}
 const terminalInput = (page: Page) =>
   page.getByTestId("terminal").locator(".xterm-helper-textarea")
 
@@ -835,7 +839,7 @@ test("Ctrl+K ouvre une session ou lance une action sans la souris", async ({
 
   // Un dialogue ouvert depuis la palette rend aussi le clavier au terminal.
   for (const [query, title] of [
-    ["mesures", /^JackIn/],
+    ["mesures", "Réglages"],
     ["dossier", "Nouveau dossier"],
   ] as const) {
     await page.keyboard.press("Control+k")
@@ -875,9 +879,12 @@ test("un dialogue qui finit de se fermer ne retient plus les raccourcis", async 
 }) => {
   await openTwo(page)
   const palette = page.getByRole("dialog", { name: "Aller à…" })
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
-  const about = page.getByRole("dialog", { name: /^JackIn/ })
-  await expect(about.locator(":focus")).toBeVisible()
+  await page.evaluate(() => {
+    window.clipboard = "ls\npwd"
+  })
+  await page.keyboard.press("Control+v")
+  const paste = page.getByRole("dialog", { name: "Coller 2 lignes ?" })
+  await expect(paste.locator(":focus")).toBeVisible()
   // La fermeture dure 200 ms au plus : allongée, le test ne peut pas la manquer.
   await page.addStyleTag({
     content: `
@@ -2058,7 +2065,7 @@ test("le volume affiché est accusé, la session se ferme", async ({ page }) => 
     )
   await expect.poll(acknowledged).toBeGreaterThan(4_000_000 - 128 * 1024)
 
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await openAbout(page)
   await expect(page.getByText("412 ms")).toBeVisible()
   await page.waitForTimeout(300)
   await page.screenshot({ path: "test-results/mesures.png" })
@@ -2359,7 +2366,7 @@ test("la barre de titre montre la session et pilote la fenêtre", async ({
 
 test("le journal s'ouvre depuis À propos", async ({ page }) => {
   await fakeBackend(page)
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
+  await openAbout(page)
   await page.getByRole("button", { name: "Ouvrir le journal" }).click()
   await expect
     .poll(() =>
@@ -2370,7 +2377,7 @@ test("le journal s'ouvre depuis À propos", async ({ page }) => {
     .toBe(true)
 })
 
-test("À propos tient dans son cadre et écrit le débit en français", async ({
+test("À propos écrit le débit en français, et la palette y mène", async ({
   page,
 }) => {
   await connect(page)
@@ -2381,17 +2388,27 @@ test("À propos tient dans son cadre et écrit le débit en français", async ({
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
   })
-  await page.getByRole("button", { name: "À propos et mesures" }).click()
-  const dialog = page.getByRole("dialog")
+  await page.keyboard.press("Control+k")
+  await page.getByLabel("Session ou action").fill("mesures")
+  await page.keyboard.press("Enter")
+  const dialog = page.getByRole("dialog", { name: "Réglages" })
+  await expect(dialog.getByRole("tab", { name: "À propos" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
   await expect(dialog.getByText(/^\d+(,\d+)?\sKo\/s$/)).toBeVisible()
   await page.waitForTimeout(300)
   await page.screenshot({ path: "test-results/a-propos.png" })
 
-  const table = await dialog.locator("dl").boundingBox()
-  const journal = await dialog
-    .getByRole("button", { name: "Ouvrir le journal" })
-    .boundingBox()
-  expect(journal?.x).toBeGreaterThanOrEqual(table?.x ?? Number.NaN)
+  // Rien à rétablir ici ; la recherche répond sans faire défiler l'onglet.
+  const reset = dialog.getByRole("button", { name: "Tout rétablir" })
+  await expect(reset).toBeHidden()
+  await dialog.getByRole("button", { name: /^Rechercher une mise/ }).click()
+  await expect(dialog.getByText("JackIn est à jour.")).toBeInViewport({
+    ratio: 1,
+  })
+  await dialog.getByRole("tab", { name: "Terminal" }).click()
+  await expect(reset).toBeVisible()
 })
 
 test("dans une fenêtre étroite, la barre d'état reste sur une ligne", async ({
@@ -2409,7 +2426,7 @@ test("dans une fenêtre étroite, la barre d'état reste sur une ligne", async (
   const message = bar.getByText("Session terminée (code 130)")
   // Une ligne de `text-xs` fait 16 px.
   expect((await message.boundingBox())?.height).toBeLessThan(20)
-  await expect(bar.getByLabel("À propos et mesures")).toBeInViewport({
+  await expect(bar.getByRole("button", { name: "Fermer" })).toBeInViewport({
     ratio: 1,
   })
   // L'adresse n'y tient plus : entière dans la barre de titre, plutôt qu'une lettre ici.
