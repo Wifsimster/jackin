@@ -154,7 +154,8 @@ export function TerminalView({
       term.unicode.activeVersion = "11"
       term.loadAddon(new WebLinksAddon(openLink, { hover, leave }))
       term.open(element)
-      fit.fit()
+      // Masqué, il n'a pas de taille : 80 × 24 en attendant d'être affiché.
+      if (element.clientWidth > 0) fit.fit()
 
       const copy = () => {
         const text = term.getSelection()

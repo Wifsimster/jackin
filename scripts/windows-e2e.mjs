@@ -372,8 +372,10 @@ try {
     page = await openedWindow()
     startups.push((await measured()).startupMs)
   }
-  // La session laissée ouverte revient, sans s'être connectée.
-  await page.getByRole("img", { name: "Non connectée" }).waitFor()
+  // La session laissée ouverte revient et se reconnecte d'elle-même.
+  await page.getByRole("img", { name: "Connectée", exact: true }).first().waitFor()
+  await waitForPrompt()
+  await shot("9-relance")
   console.log(`Relances : ${startups.join(", ")} ms`)
   compare({ startupMs: Math.min(...startups) })
 

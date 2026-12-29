@@ -39,7 +39,7 @@ Un installeur Windows (NSIS), un paquet MSI et une version portable, produits pa
 | Coupures | Serveur muet abandonné après 15 s à la connexion, 120 s à l'authentification ; lien mort détecté en 40 s. Le délai ne court pas pendant une question |
 | Reconnexion | Automatique après une coupure, avec un délai croissant de 1 à 60 s, pendant une heure ; aussitôt si le réseau revient. Jamais après un refus du serveur ni après `exit` ; nouveau shell (tmux recommandé pour garder l'état), même terminal : l'affichage est conservé |
 | Une seule fenêtre | Relancer JackIn ramène celle qui est ouverte : deux instances s'effaceraient leurs sessions |
-| Démarrage | Restaure les onglets sans se reconnecter automatiquement |
+| Démarrage | Reconnecte les sessions encore ouvertes à la fermeture, et réessaie si le réseau manque. Une session quittée ou refusée garde son onglet, sans se reconnecter. Se coupe dans les réglages |
 | Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Un MSI se met à jour par un MSI ; la version portable signale la nouvelle version et ouvre la page de téléchargement. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
 | Verrouillage | Repose sur la session Windows ; pas de mot de passe maître en V1 |

@@ -116,7 +116,7 @@ Une page encore en préparation sur le serveur s'ouvre dans le navigateur de vot
 
 Si la connexion tombe, ce qui était affiché reste à l'écran et JackIn se reconnecte tout seul dès que possible, au même endroit de la fenêtre.
 
-Au lancement suivant, vos serveurs ouverts sont encore dans la liste. JackIn attend votre clic pour s'y connecter.
+Au lancement suivant, JackIn se reconnecte aux serveurs qui étaient ouverts. Ceux que vous aviez quittés restent dans la liste, à un clic. Ce retour se coupe dans les réglages.
 
 ## Une connexion de confiance
 

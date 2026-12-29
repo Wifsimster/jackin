@@ -37,7 +37,7 @@ import { ScreenView } from "@/components/screen-view"
 import { SessionForm } from "@/components/session-form"
 import { SettingsDialog } from "@/components/settings-dialog"
 import { Sidebar } from "@/components/sidebar"
-import { newTab, StatusDot, type Tab } from "@/components/status"
+import { isLive, newTab, StatusDot, type Tab } from "@/components/status"
 import { TerminalView } from "@/components/terminal-view"
 import { TitleBar } from "@/components/title-bar"
 import { Button } from "@/components/ui/button"
@@ -93,6 +93,9 @@ import { type Shortcut, useShortcuts } from "@/lib/shortcuts"
 import { outputName } from "@/lib/terminal-text"
 import { useStored } from "@/lib/use-stored"
 
+/** Les versions qui ne se reconnectaient pas au lancement ne retenaient que l'identifiant. */
+type Remembered = string | { id: string; live: boolean }
+
 /** `form` a sa propre clé : en rouvrir un autre repart d'un formulaire neuf. */
 type View =
   | { kind: "tab"; id: number }
@@ -136,7 +139,7 @@ export function App() {
     hidden: [],
   })
   /** Sessions ouvertes, à retrouver au prochain lancement. */
-  const [remembered, setRemembered] = useStored<string[]>("jackin.tabs", [])
+  const [remembered, setRemembered] = useStored<Remembered[]>("jackin.tabs", [])
   const restored = useRef(false)
   /** Onglet dans lequel on cherche. */
   const [searching, setSearching] = useState<number | null>(null)
@@ -168,22 +171,40 @@ export function App() {
     return () => clearTimeout(timer)
   }, [notice])
 
-  /** Sans se connecter : rien ne part vers un serveur avant un geste. */
+  /** Ce qui était connecté se reconnecte ; une session déjà terminée attend un clic. */
   const restoreTabs = ({ sessions }: Library) => {
     if (restored.current) return
     restored.current = true
     if (!settings.restoreTabs) return
-    const saved = remembered.flatMap(
-      (id) => sessions.find((session) => session.id === id) ?? [],
-    )
-    const idle = saved.map((session) =>
-      newTab(nextId.current++, session, "idle"),
-    )
-    setTabs((all) => [...idle, ...all])
+    const back = remembered.flatMap((entry) => {
+      const { id, live } =
+        typeof entry === "string" ? { id: entry, live: true } : entry
+      const session = sessions.find((session) => session.id === id)
+      if (!session) return []
+      const connects = live && session.user !== ""
+      const tab = newTab(
+        nextId.current++,
+        session,
+        connects ? "connecting" : "idle",
+      )
+      // Personne n'a cliqué : sans réseau, l'essai se répète comme après une coupure.
+      return { ...tab, retries: connects && settings.reconnect ? 1 : 0 }
+    })
+    setTabs((all) => [...back, ...all])
+    const first = back.find((tab) => tab.status === "connecting")
+    if (first)
+      setView((current) =>
+        current.kind === "form" && current.key === 0
+          ? { kind: "tab", id: first.id }
+          : current,
+      )
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: `setRemembered` ne change jamais
   useEffect(() => {
-    if (restored.current) setRemembered(tabs.map((tab) => tab.session.id))
+    if (restored.current)
+      setRemembered(
+        tabs.map((tab) => ({ id: tab.session.id, live: isLive(tab) })),
+      )
   }, [tabs])
 
   const showForm = (session: SavedSession) =>
@@ -985,7 +1006,7 @@ export function App() {
 
 const clock = new Intl.DateTimeFormat("fr", { timeStyle: "medium" })
 
-/** Un onglet du lancement précédent, pas encore reconnecté. */
+/** Un onglet du lancement précédent, dont la session était déjà terminée. */
 function Idle(props: { tab: Tab; focused: boolean; onConnect: () => void }) {
   return (
     <main className="grid flex-1 place-items-center p-6">
@@ -994,8 +1015,7 @@ function Idle(props: { tab: Tab; focused: boolean; onConnect: () => void }) {
           {displayName(props.tab.session)}
         </h1>
         <p className="text-muted-foreground text-sm">
-          Ouverte la dernière fois. JackIn attend ton accord pour s'y
-          reconnecter.
+          Cette session était terminée quand JackIn s'est fermé.
         </p>
         <Button autoFocus={props.focused} onClick={props.onConnect}>
           Se connecter

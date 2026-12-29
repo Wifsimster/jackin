@@ -13,12 +13,12 @@ export function afterLoss(tab: Tab, now: number): Partial<Tab> {
   return planRetry({ ...tab, retries: lasted ? 0 : tab.retries }, now)
 }
 
-export function planRetry({ retries }: Tab, now: number): Partial<Tab> {
+export function planRetry({ retries, opened }: Tab, now: number): Partial<Tab> {
   const delay = DELAYS[Math.min(retries, DELAYS.length - 1)] ?? 0
   return {
     status: "ended",
     prompt: null,
-    message: "Connexion coupée",
+    message: opened ? "Connexion coupée" : "Connexion impossible",
     connectedAt: null,
     retries,
     retryAt: retries < MAX ? now + delay * 1000 : null,

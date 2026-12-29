@@ -171,8 +171,10 @@ export class RemoteScreen {
   /** Place disponible, en pixels de l'écran. */
   private room() {
     const ratio = window.devicePixelRatio
-    const { clientWidth = 0, clientHeight = 0 } =
-      this.canvas.parentElement ?? {}
+    let area = this.canvas.parentElement
+    // Caché, il s'ouvre à la taille de ce qui l'entoure : celle qu'il aura une fois affiché.
+    while (area?.parentElement && !area.clientWidth) area = area.parentElement
+    const { clientWidth = 0, clientHeight = 0 } = area ?? {}
     return {
       // Bornes du protocole, qui veut aussi une largeur paire.
       width: clamp(Math.floor(clientWidth * ratio), 200, 8192) & ~1,
