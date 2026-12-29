@@ -1,9 +1,10 @@
 import { Radio } from "@base-ui/react/radio"
 import { RadioGroup } from "@base-ui/react/radio-group"
+import { Tabs } from "@base-ui/react/tabs"
 import { MinusIcon, PlusIcon } from "lucide-react"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
+import { SuggestInput } from "@/components/suggest-input"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogDescription,
@@ -13,11 +14,11 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@/components/ui/segmented-control"
+import { Switch } from "@/components/ui/switch"
 import { FONT_SIZES, fontFamily, type Settings, themeOf } from "@/lib/settings"
 import {
   isModifier,
@@ -28,7 +29,16 @@ import {
 } from "@/lib/shortcuts"
 import { THEMES, type ThemeName } from "@/lib/themes"
 
-const FONTS = ["Cascadia Mono", "Cascadia Code", "Consolas", "Courier New"]
+/** La première est fournie avec JackIn, les autres avec Windows. */
+const FONTS = [
+  "JetBrains Mono",
+  "Cascadia Mono",
+  "Cascadia Code",
+  "Consolas",
+  "Courier New",
+  "Lucida Console",
+]
+const TABS = ["Terminal", "Comportement", "Raccourcis"] as const
 const NUMBER = new Intl.NumberFormat("fr")
 
 type Props = {
@@ -50,36 +60,35 @@ export function SettingsDialog(
             Chaque changement s'applique tout de suite.
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel className="flex flex-col gap-6 text-sm">
-          <Look onChange={onChange} settings={settings} />
-          <Section title="Comportement">
-            <Check
-              checked={settings.copyOnSelect}
-              onChange={(copyOnSelect) => onChange({ copyOnSelect })}
-            >
-              Copier le texte dès qu'il est sélectionné à la souris
-            </Check>
-            <Check
-              checked={settings.reconnect}
-              onChange={(reconnect) => onChange({ reconnect })}
-            >
-              Se reconnecter automatiquement après une coupure
-            </Check>
-            <Check
-              checked={settings.restoreTabs}
-              onChange={(restoreTabs) => onChange({ restoreTabs })}
-            >
-              Retrouver au lancement les sessions ouvertes la dernière fois
-            </Check>
-            <Choice
-              label="Lignes gardées par terminal"
-              onChange={(scrollback) => onChange({ scrollback })}
-              options={[1000, 10_000, 50_000].map((n) => [n, NUMBER.format(n)])}
-              value={settings.scrollback}
-            />
-          </Section>
-          <Keys onChange={onChange} settings={settings} />
-        </DialogPanel>
+        <Tabs.Root
+          className="flex min-h-0 flex-col"
+          defaultValue={TABS[0]}
+          // Hauteur fixe : les boutons ne bougent pas d'un onglet à l'autre.
+          style={{ height: "27rem" }}
+        >
+          <Tabs.List className="mx-6 mb-4 w-auto" render={<SegmentedControl />}>
+            {TABS.map((tab) => (
+              <SegmentedControlItem
+                className="flex-1"
+                key={tab}
+                render={<Tabs.Tab value={tab} />}
+              >
+                {tab}
+              </SegmentedControlItem>
+            ))}
+          </Tabs.List>
+          <DialogPanel className="text-sm">
+            <Tabs.Panel className="outline-none" value="Terminal">
+              <Look onChange={onChange} settings={settings} />
+            </Tabs.Panel>
+            <Tabs.Panel className="outline-none" value="Comportement">
+              <Behavior onChange={onChange} settings={settings} />
+            </Tabs.Panel>
+            <Tabs.Panel className="outline-none" value="Raccourcis">
+              <Keys onChange={onChange} settings={settings} />
+            </Tabs.Panel>
+          </DialogPanel>
+        </Tabs.Root>
         <DialogFooter>
           <Button onClick={props.onReset} variant="ghost">
             Tout rétablir
@@ -95,56 +104,7 @@ function Look({ settings, onChange }: Props) {
   const colors = themeOf(settings)
   const { fontSize } = settings
   return (
-    <Section title="Terminal">
-      <Choice
-        label="Couleurs"
-        onChange={(theme) => onChange({ theme })}
-        options={(Object.keys(THEMES) as ThemeName[]).map((theme) => [
-          theme,
-          THEMES[theme].name,
-        ])}
-        value={settings.theme}
-      />
-      <Row label="Police installée sur ce PC">
-        <div className="w-56">
-          <Input
-            aria-label="Police"
-            list="polices"
-            onChange={(e) => onChange({ font: e.target.value })}
-            placeholder="JetBrains Mono"
-            spellCheck={false}
-            value={settings.font}
-          />
-        </div>
-        <datalist id="polices">
-          {FONTS.map((font) => (
-            <option key={font} value={font} />
-          ))}
-        </datalist>
-      </Row>
-      <Row label="Taille">
-        <Button
-          aria-label="Réduire la taille"
-          disabled={fontSize <= FONT_SIZES.min}
-          onClick={() => onChange({ fontSize: fontSize - 1 })}
-          size="icon-sm"
-          variant="outline"
-        >
-          <MinusIcon />
-        </Button>
-        <output aria-label="Taille" className="w-8 text-center tabular-nums">
-          {fontSize}
-        </output>
-        <Button
-          aria-label="Augmenter la taille"
-          disabled={fontSize >= FONT_SIZES.max}
-          onClick={() => onChange({ fontSize: fontSize + 1 })}
-          size="icon-sm"
-          variant="outline"
-        >
-          <PlusIcon />
-        </Button>
-      </Row>
+    <div className="flex flex-col gap-4">
       <div
         aria-hidden
         className="overflow-hidden whitespace-pre rounded-lg border p-3"
@@ -161,13 +121,93 @@ function Look({ settings, onChange }: Props) {
         <span style={{ color: colors.yellow }}>alerte</span>{" "}
         <span style={{ color: colors.cyan }}>0O 1lI</span>
       </div>
-      <Check
-        checked={settings.cursorBlink}
-        onChange={(cursorBlink) => onChange({ cursorBlink })}
+      <Rows>
+        <Choice
+          label="Couleurs"
+          onChange={(theme) => onChange({ theme })}
+          options={(Object.keys(THEMES) as ThemeName[]).map((theme) => [
+            theme,
+            THEMES[theme].name,
+          ])}
+          value={settings.theme}
+        />
+        <Row
+          hint="Choisis-la, ou écris le nom d'une police installée."
+          label="Police"
+        >
+          <div className="w-52">
+            <SuggestInput
+              label="Police"
+              onChange={(font) => onChange({ font })}
+              options={FONTS}
+              placeholder={FONTS[0]}
+              styleOf={(font) => ({ fontFamily: fontFamily({ font }) })}
+              value={settings.font}
+            />
+          </div>
+        </Row>
+        <Row label="Taille">
+          <Button
+            aria-label="Réduire la taille"
+            disabled={fontSize <= FONT_SIZES.min}
+            onClick={() => onChange({ fontSize: fontSize - 1 })}
+            size="icon-sm"
+            variant="outline"
+          >
+            <MinusIcon />
+          </Button>
+          <output aria-label="Taille" className="w-8 text-center tabular-nums">
+            {fontSize}
+          </output>
+          <Button
+            aria-label="Augmenter la taille"
+            disabled={fontSize >= FONT_SIZES.max}
+            onClick={() => onChange({ fontSize: fontSize + 1 })}
+            size="icon-sm"
+            variant="outline"
+          >
+            <PlusIcon />
+          </Button>
+        </Row>
+        <Toggle
+          checked={settings.cursorBlink}
+          onChange={(cursorBlink) => onChange({ cursorBlink })}
+        >
+          Faire clignoter le curseur
+        </Toggle>
+      </Rows>
+    </div>
+  )
+}
+
+function Behavior({ settings, onChange }: Props) {
+  return (
+    <Rows>
+      <Toggle
+        checked={settings.copyOnSelect}
+        onChange={(copyOnSelect) => onChange({ copyOnSelect })}
       >
-        Faire clignoter le curseur
-      </Check>
-    </Section>
+        Copier le texte dès qu'il est sélectionné à la souris
+      </Toggle>
+      <Toggle
+        checked={settings.reconnect}
+        onChange={(reconnect) => onChange({ reconnect })}
+      >
+        Se reconnecter automatiquement après une coupure
+      </Toggle>
+      <Toggle
+        checked={settings.restoreTabs}
+        onChange={(restoreTabs) => onChange({ restoreTabs })}
+      >
+        Retrouver au lancement les sessions ouvertes la dernière fois
+      </Toggle>
+      <Choice
+        label="Lignes gardées par terminal"
+        onChange={(scrollback) => onChange({ scrollback })}
+        options={[1000, 10_000, 50_000].map((n) => [n, NUMBER.format(n)])}
+        value={settings.scrollback}
+      />
+    </Rows>
   )
 }
 
@@ -207,7 +247,7 @@ function Keys({ settings: { shortcuts }, onChange }: Props) {
     ? "Appuie sur les nouvelles touches, ou sur Échap pour garder les anciennes."
     : "Clique sur un raccourci pour le changer. Ses touches ne sont jamais envoyées au serveur."
   return (
-    <Section title="Raccourcis">
+    <div className="flex flex-col gap-3">
       <p aria-live="polite" className="text-muted-foreground">
         {refusal ?? hint}
       </p>
@@ -235,41 +275,43 @@ function Keys({ settings: { shortcuts }, onChange }: Props) {
           </li>
         ))}
       </ul>
-    </Section>
+    </div>
   )
 }
 
-function Section(props: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={props.title} className="flex flex-col gap-3">
-      <h2 className="font-medium">{props.title}</h2>
-      {props.children}
-    </section>
-  )
-}
+const Rows = (props: { children: ReactNode }) => (
+  <div className="divide-y rounded-lg border">{props.children}</div>
+)
 
-function Row(props: { label: string; children: ReactNode }) {
+const rowClass = "flex min-h-12 items-center gap-2 px-3 py-2"
+
+function Row(props: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center gap-2">
-      <span className="flex-1">{props.label}</span>
+    <div className={rowClass}>
+      <div className="flex-1">
+        {props.label}
+        {props.hint && (
+          <p className="text-muted-foreground text-xs">{props.hint}</p>
+        )}
+      </div>
       {props.children}
     </div>
   )
 }
 
-function Check(props: {
+function Toggle(props: {
   checked: boolean
   onChange: (checked: boolean) => void
   children: string
 }) {
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: la case est dans le libellé
-    <label className="flex items-center gap-2">
-      <Checkbox
+    // biome-ignore lint/a11y/noLabelWithoutControl: l'interrupteur est dans le libellé
+    <label className={`${rowClass} cursor-pointer`}>
+      <span className="flex-1">{props.children}</span>
+      <Switch
         checked={props.checked}
         onCheckedChange={(checked) => props.onChange(checked)}
       />
-      {props.children}
     </label>
   )
 }

@@ -48,7 +48,7 @@ export function useSettings() {
 }
 
 /** Une police absente du PC laisse la place à celle de JackIn. */
-export const fontFamily = ({ font }: Settings) =>
+export const fontFamily = ({ font }: Pick<Settings, "font">) =>
   [font.replace(/["\\]/g, "").trim(), "JetBrains Mono Variable", "Consolas"]
     .filter(Boolean)
     .map((name) => `"${name}"`)

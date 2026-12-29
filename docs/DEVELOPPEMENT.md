@@ -25,6 +25,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | `npm run check` | Format, lint et types |
 | `npm test`, `npm run e2e` | Tests de l'interface |
 | `node scripts/icons.mjs` | Régénère les icônes depuis `src-tauri/icons/logo.svg` et `public/favicon.svg` (petites tailles) |
+| `node scripts/captures.mjs` | Refait les captures du README, après `npm run build` ; demande Chrome |
 | `cargo test` | Tests du cœur SSH, contre un vrai OpenSSH sous Linux, du RDP et des sessions |
 | `cargo clippy -p jackin` | Analyse de l'application, après `npm run build` |
 

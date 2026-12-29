@@ -205,7 +205,6 @@ export function Sidebar(props: Props) {
             <Title count={found.sessions.length}>Enregistrées</Title>
             <Button
               aria-label="Nouveau dossier"
-              className="mr-0.5"
               onClick={() => props.onNewFolder([])}
               size="icon-xs"
               title="Nouveau dossier"
@@ -213,6 +212,35 @@ export function Sidebar(props: Props) {
             >
               <FolderPlusIcon />
             </Button>
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label="Importer et sauvegarder"
+                    className="mr-0.5"
+                    size="icon-xs"
+                    title="Importer et sauvegarder"
+                    variant="ghost"
+                  />
+                }
+              >
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={props.onImport}>
+                  <ImportIcon />
+                  Importer depuis MobaXterm
+                </MenuItem>
+                <MenuItem onClick={props.onImportSsh}>
+                  <ImportIcon />
+                  Importer depuis .ssh/config
+                </MenuItem>
+                <MenuItem onClick={props.onBackups}>
+                  <DatabaseBackupIcon />
+                  Sauvegardes des connexions
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </div>
           {!first && found.folders.length === 0 && (
             <div className="flex flex-col items-start gap-2 px-2 py-1 text-muted-foreground text-sm">
@@ -255,39 +283,16 @@ export function Sidebar(props: Props) {
           <KeyRoundIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate">Clés SSH</span>
         </button>
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                aria-label="Autres actions"
-                className="text-muted-foreground"
-                size="icon-sm"
-                title="Autres actions"
-                variant="ghost"
-              />
-            }
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end" side="top">
-            <MenuItem onClick={props.onImport}>
-              <ImportIcon />
-              Importer depuis MobaXterm
-            </MenuItem>
-            <MenuItem onClick={props.onImportSsh}>
-              <ImportIcon />
-              Importer depuis .ssh/config
-            </MenuItem>
-            <MenuItem onClick={props.onBackups}>
-              <DatabaseBackupIcon />
-              Sauvegardes des connexions
-            </MenuItem>
-            <MenuItem onClick={props.onSettings}>
-              <SettingsIcon />
-              Réglages
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+        <Button
+          aria-label="Réglages"
+          className="text-muted-foreground"
+          onClick={props.onSettings}
+          size="icon-sm"
+          title={`Réglages (${props.shortcuts.settings})`}
+          variant="ghost"
+        >
+          <SettingsIcon />
+        </Button>
       </div>
     </nav>
   )
