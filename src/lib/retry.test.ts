@@ -23,6 +23,13 @@ test("les essais s'espacent, puis s'arrêtent", () => {
   expect(delay(65)).toBeNull()
 })
 
+test("jamais ouverte, elle n'est pas « coupée »", () => {
+  expect(planRetry(tab, 0).message).toBe("Connexion coupée")
+  expect(planRetry({ ...tab, opened: false }, 0).message).toBe(
+    "Connexion impossible",
+  )
+})
+
 test("une session qui retombe aussitôt garde ses délais", () => {
   const cut = { ...tab, retries: 4 }
   expect(afterLoss(cut, 5000).retries).toBe(4)

@@ -7,7 +7,7 @@ export type Tab = {
   /** Un shell s'est déjà ouvert : son affichage doit survivre à un échec. */
   opened: boolean
   session: SavedSession
-  /** `idle` : rouvert au lancement, sans se connecter. */
+  /** `idle` : retrouvé au lancement, déjà terminé la dernière fois. */
   status: "idle" | "connecting" | "connected" | "ended" | "failed"
   message?: string
   prompt: Prompt | null
@@ -34,6 +34,10 @@ export const newTab = (
   retries: 0,
   retryAt: null,
 })
+
+/** Connectée, ou en train d'essayer : à reconnecter au prochain lancement. */
+export const isLive = ({ status, retryAt }: Tab) =>
+  status === "connecting" || status === "connected" || retryAt !== null
 
 const LABELS = {
   idle: "Non connectée",

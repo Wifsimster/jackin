@@ -214,7 +214,7 @@ function Behavior({ settings, onChange }: Props) {
         checked={settings.restoreTabs}
         onChange={(restoreTabs) => onChange({ restoreTabs })}
       >
-        Retrouver au lancement les sessions ouvertes la dernière fois
+        Reconnecter au lancement les sessions ouvertes la dernière fois
       </Toggle>
       <Choice
         label="Lignes gardées par terminal"

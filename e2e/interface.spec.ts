@@ -2226,23 +2226,97 @@ test("une coupure se répare toute seule, un refus arrête les essais", async ({
   expect(await sessions()).toBe(6)
 })
 
-test("les sessions ouvertes reviennent au lancement, sans se connecter", async ({
-  page,
-}) => {
-  await connect(page)
-  const [session] = await page.evaluate(() => window.saved)
-  await page.addInitScript((session) => {
-    if (session) window.saved = [session]
-  }, session)
+/** Relance JackIn : les sessions enregistrées et les préférences restent. */
+async function restart(page: Page) {
+  const saved = await page.evaluate(() => window.saved)
+  await page.addInitScript((saved) => {
+    window.saved = saved
+  }, saved)
   await page.reload()
+}
+/** Un événement pour la session de ce rang, même si une autre s'est ouverte depuis. */
+const emitTo = (page: Page, index: number, event: object) =>
+  page.evaluate(
+    ([index, event]) => {
+      const call = window.calls.filter((c) => c.command === "start_session")[
+        index
+      ]
+      const events = call?.args.events as { onmessage: (e: object) => void }
+      events.onmessage(event)
+    },
+    [index, event] as const,
+  )
+
+test("les sessions ouvertes se reconnectent au lancement", async ({ page }) => {
+  await openTwo(page)
+  const hosts = await started(page)
   const open = page.getByRole("region", { name: "Sessions ouvertes" })
-  await open.getByRole("button", { name: /^Non connectée/ }).click()
-  expect(await started(page)).toEqual([])
+  const row = (name: string) => open.getByRole("button", { name })
+
+  await restart(page)
+  await expect.poll(() => started(page)).toEqual(hosts)
+  await expect(shown(page)).toContainText("web2")
+  await expect(terminalInput(page)).toBeFocused()
+  await emitTo(page, 0, { type: "connected" })
+  await expect(row("Connectée web2")).toBeVisible()
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/reprise.png" })
+
+  // La seconde s'ouvre en arrière-plan : une taille courante, puis la vraie une fois affichée.
+  const sizes = () =>
+    page.evaluate(() => {
+      const last = window.calls.filter((c) => c.command === "start_session")[1]
+      const resized = window.calls.findLast(
+        (c) => c.command === "resize" && c.args.id === last?.args.id,
+      )
+      return [last?.args.cols, last?.args.rows, resized?.args.cols]
+    })
+  expect(await sizes()).toEqual([80, 24, undefined])
+  await emitTo(page, 1, { type: "connected" })
+  await row("Connectée labo").click()
+  await expect.poll(async () => Number((await sizes())[2])).toBeGreaterThan(80)
+  await page.evaluate(() => window.output("de retour\r\n"))
+  await expect
+    .poll(() => page.getByTestId("terminal").locator(".xterm-rows").innerText())
+    .toMatch(/de\sretour/)
+
+  // Quittée, une session ne se rouvre pas d'elle-même.
+  await emitTo(page, 0, { type: "closed", status: 0 })
+  await expect(row("Terminée web2")).toBeVisible()
+  await restart(page)
+  await expect.poll(() => started(page)).toEqual(hosts.slice(1))
+  await expect(shown(page)).toContainText("labo")
+  await row("Non connectée web2").click()
   await page.screenshot({ path: "test-results/onglet-repris.png" })
   await expect(page.getByRole("button", { name: "Se connecter" })).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect.poll(() => started(page)).toEqual(["demo-web"])
-  await expect(open.getByRole("listitem")).toHaveCount(1)
+  await expect.poll(() => started(page)).toHaveLength(2)
+  await expect(open.getByRole("listitem")).toHaveCount(2)
+})
+
+test("sans réseau au lancement, la reconnexion se répète", async ({ page }) => {
+  await connect(page)
+  await restart(page)
+  await expect.poll(() => started(page)).toHaveLength(1)
+  await emitTo(page, 0, {
+    type: "failed",
+    message: "Injoignable",
+    temporary: true,
+  })
+  const bar = page.getByRole("contentinfo")
+  await expect(
+    bar.getByText(/^Connexion impossible, nouvel essai à \d/),
+  ).toBeVisible()
+  await page.screenshot({ path: "test-results/reprise-sans-reseau.png" })
+  await expect.poll(() => started(page)).toHaveLength(2)
+  // Un refus arrête les essais, et le lancement suivant ne les reprend pas.
+  await emitTo(page, 1, { type: "failed", message: "Authentification refusée" })
+  await expect(page.getByRole("alert")).toHaveText("Authentification refusée")
+  await restart(page)
+  await expect(
+    page.getByRole("button", { name: /^Non connectée/ }),
+  ).toBeVisible()
+  expect(await started(page)).toEqual([])
 })
 
 test("la version portable propose de télécharger la nouvelle", async ({
@@ -2610,6 +2684,26 @@ test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
   // Le moniteur et la recherche ne valent que pour un terminal.
   await page.keyboard.press("Control+Shift+F")
   await expect(page.getByLabel("Rechercher dans le terminal")).toHaveCount(0)
+})
+
+test("un Bureau à distance rouvert en arrière-plan a déjà sa taille", async ({
+  page,
+}) => {
+  await connect(page)
+  await page.keyboard.press("Control+Shift+T")
+  await page.getByRole("radio", { name: "Bureau à distance" }).click()
+  await page.getByLabel("Serveur").fill("win")
+  await page.getByLabel("Utilisateur").fill("bob")
+  await page.getByRole("button", { name: "Se connecter" }).click()
+  const size = () =>
+    page.evaluate(
+      () => window.calls.find((c) => c.command === "start_screen")?.args.size,
+    )
+  await expect.poll(size).toBeTruthy()
+  const shown = await size()
+  await restart(page)
+  await expect(page.getByTestId("terminal")).toBeVisible()
+  await expect.poll(size).toEqual(shown)
 })
 
 test("la souris et le clavier vont au Bureau à distance", async ({ page }) => {
