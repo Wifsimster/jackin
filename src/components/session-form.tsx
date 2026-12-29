@@ -15,6 +15,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react"
 import { ErrorMessage } from "@/components/error-message"
 import { IconPicker } from "@/components/item-icon"
 import { usePrompts } from "@/components/prompts"
+import { SuggestInput } from "@/components/suggest-input"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -277,6 +278,7 @@ export function SessionForm(props: {
             </RadioGroup>
             {draft.kind === "key" && (
               <KeyField
+                keys={keys}
                 label="Clé privée"
                 onChange={(path) => set({ keyPath: path })}
                 value={draft.keyPath}
@@ -305,27 +307,16 @@ export function SessionForm(props: {
           </div>
           <Field>
             <FieldLabel>Dossier</FieldLabel>
-            <Input
-              autoComplete="off"
-              list="folders"
+            <SuggestInput
               name="folder"
-              onChange={(e) => set({ folder: e.target.value })}
+              onChange={(folder) => set({ folder })}
+              options={[...new Set(props.folders.map(joinFolder))]}
               placeholder="Prod / Web"
               value={draft.folder ?? joinFolder(props.session.folder)}
             />
-            <datalist id="folders">
-              {[...new Set(props.folders.map(joinFolder))].map((folder) => (
-                <option key={folder} value={folder} />
-              ))}
-            </datalist>
           </Field>
         </div>
 
-        <datalist id="keys">
-          {keys.map((path) => (
-            <option key={path} value={path} />
-          ))}
-        </datalist>
         {!draft.isRdp && (
           <section aria-label="Bastions" className="flex flex-col gap-2">
             {draft.jumps.map((jump, index) => (
@@ -374,6 +365,7 @@ export function SessionForm(props: {
                 </div>
                 {jump.kind === "key" && (
                   <KeyField
+                    keys={keys}
                     label={`Clé du bastion ${index + 1}`}
                     onChange={(path) => setJump(index, { keyPath: path })}
                     value={jump.keyPath}
@@ -440,6 +432,8 @@ export function SessionForm(props: {
 
 function KeyField(props: {
   label: string
+  /** Celles de ce PC, proposées sous le champ. */
+  keys: string[]
   value: string
   onChange: (path: string) => void
 }) {
@@ -447,10 +441,9 @@ function KeyField(props: {
     <Field>
       <FieldLabel>{props.label}</FieldLabel>
       <div className="flex w-full gap-2">
-        <Input
-          list="keys"
-          onChange={(e) => props.onChange(e.target.value)}
-          spellCheck={false}
+        <SuggestInput
+          onChange={props.onChange}
+          options={props.keys}
           value={props.value}
         />
         <Button

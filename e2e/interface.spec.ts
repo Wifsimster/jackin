@@ -702,7 +702,7 @@ test("l'import ne s'affiche que sans session, puis se range dans un menu", async
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click()
   await expect(button).toBeHidden()
 
-  await page.getByRole("button", { name: "Autres actions" }).click()
+  await page.getByRole("button", { name: "Importer et sauvegarder" }).click()
   const item = page.getByRole("menuitem", { name: "Importer depuis MobaXterm" })
   await expect(item).toBeVisible()
   await page.waitForTimeout(200)
@@ -735,7 +735,7 @@ test("les connexions se sauvegardent et se restaurent", async ({ page }) => {
   await fakeBackend(page)
   const footer = page.getByRole("contentinfo")
   const open = async () => {
-    await page.getByRole("button", { name: "Autres actions" }).click()
+    await page.getByRole("button", { name: "Importer et sauvegarder" }).click()
     await page.getByRole("menuitem", { name: /Sauvegardes/ }).click()
   }
   const dialog = page.getByRole("dialog")
@@ -1597,10 +1597,39 @@ test("les réglages s'appliquent tout de suite et sont retenus", async ({
   await expect.poll(size).toBe("15px")
   await dialog.getByRole("radio", { name: "Dracula" }).click()
   await expect(terminal).toHaveCSS("background-color", "rgb(40, 42, 54)")
+
+  // Une police choisie n'empêche pas d'en voir et d'en choisir une autre.
+  const font = dialog.getByRole("combobox", { name: "Police" })
+  const options = page.getByRole("option")
+  const family = () =>
+    terminal
+      .locator(".xterm-rows")
+      .evaluate((rows) => getComputedStyle(rows).fontFamily)
+  for (const name of ["Cascadia Mono", "Consolas"]) {
+    await font.click()
+    await expect(options).toHaveCount(6)
+    if (name === "Consolas") {
+      await page.waitForTimeout(200)
+      await page.screenshot({ path: "test-results/reglages-police.png" })
+    }
+    await options.filter({ hasText: name }).click()
+    await expect(font).toHaveValue(name)
+    await expect(options).toHaveCount(0)
+    await expect.poll(family).toContain(name)
+  }
+  // La frappe filtre, et Échap ne ferme que la liste.
+  await font.fill("casc")
+  await expect(options).toHaveCount(2)
+  await page.keyboard.press("Escape")
+  await expect(options).toHaveCount(0)
+  await font.fill("Fira Code")
+  await expect.poll(family).toContain("Fira Code")
+  await dialog.getByRole("tab", { name: "Comportement" }).click()
   await dialog.getByText("Copier le texte dès").click()
   await page.waitForTimeout(300)
   await page.screenshot({ path: "test-results/reglages.png" })
 
+  await dialog.getByRole("tab", { name: "Raccourcis" }).click()
   // Le raccourci pris est refusé, le suivant remplace l'ancien.
   await dialog.getByRole("button", { name: /^Nouvelle session/ }).click()
   await page.keyboard.press("Control+k")
@@ -1626,8 +1655,9 @@ test("les réglages s'appliquent tout de suite et sont retenus", async ({
   await expect(page.getByLabel("Serveur")).toBeVisible()
 
   await page.reload()
-  await page.keyboard.press("Control+,")
+  await page.getByRole("button", { name: "Réglages" }).click()
   await expect(dialog.getByRole("radio", { name: "Dracula" })).toBeChecked()
+  await expect(font).toHaveValue("Fira Code")
   await dialog.getByRole("button", { name: "Tout rétablir" }).click()
   await expect(dialog.getByRole("radio", { name: "JackIn" })).toBeChecked()
 })
@@ -2227,6 +2257,32 @@ test("la version portable propose de télécharger la nouvelle", async ({
     .toBe(true)
 })
 
+test("un champ déjà rempli propose encore tous ses choix", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Importer depuis MobaXterm" }).click()
+  await expect(page.getByText(/^4 sessions importées/)).toBeVisible()
+  const folder = page.getByLabel("Dossier", { exact: true })
+  const options = page.getByRole("option")
+  await folder.click()
+  const all = await options.count()
+  expect(all).toBeGreaterThan(1)
+  await options.filter({ hasText: /^Tests$/ }).click()
+  await expect(folder).toHaveValue("Tests")
+  await folder.click()
+  await expect(options).toHaveCount(all)
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: "test-results/dossiers-proposes.png" })
+  await page.keyboard.press("Escape")
+
+  // La clé par défaut remplit le champ : les autres restent proposées.
+  const key = page.getByLabel("Clé privée", { exact: true })
+  await expect(key).not.toHaveValue("")
+  await key.click()
+  await expect(options).toHaveCount(
+    await page.evaluate(() => window.keys.length),
+  )
+})
+
 test("un tunnel impossible est expliqué", async ({ page }) => {
   await connect(page)
   await page.evaluate(() => {
@@ -2442,7 +2498,7 @@ test("un Bureau à distance s'enregistre et s'ouvre dans la fenêtre", async ({
   // Rien de ce qui ne vaut qu'en SSH.
   await expect(page.getByRole("button", { name: "Tester" })).toHaveCount(0)
   await expect(page.getByRole("button", { name: /bastion/ })).toHaveCount(0)
-  await expect(page.getByLabel("Port")).toHaveValue("3389")
+  await expect(page.getByLabel("Port", { exact: true })).toHaveValue("3389")
   await page
     .getByLabel("Programme de démarrage")
     .fill("psm /u root /a db /c PSM-SSH")

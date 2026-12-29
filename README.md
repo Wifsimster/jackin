@@ -43,7 +43,7 @@ Un seul formulaire suffit : l'adresse, l'utilisateur, un nom et un dossier. « S
 
 Vous utilisez déjà `ssh` dans un terminal ? « Importer .ssh/config » reprend vos serveurs, leurs clés et leurs bastions, sans toucher au fichier.
 
-Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs, SSH et Bureau à distance, et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », en bas de la barre latérale.
+Vous venez de MobaXterm ? Au premier lancement, le bouton « Importer depuis MobaXterm » reprend vos serveurs, SSH et Bureau à distance, et leurs dossiers. Les mots de passe n'en font pas partie : JackIn les demande à la connexion. Ensuite, ce bouton se range dans le menu « … », à côté du titre « Enregistrées ».
 
 ![Formulaire d'ajout d'un serveur, avec son nom, son dossier et son icône](docs/captures/connexion.png)
 
@@ -68,7 +68,7 @@ Glissez un serveur de la liste vers l'écran : il se place à gauche, à droite,
 
 ### Retrouver ses serveurs après une erreur
 
-JackIn garde des copies datées de votre liste : une par jour de changement, et une avant chaque suppression. Menu « … », puis « Sauvegardes des connexions » : choisissez une date et restaurez.
+JackIn garde des copies datées de votre liste : une par jour de changement, et une avant chaque suppression. Menu « … » à côté du titre « Enregistrées », puis « Sauvegardes des connexions » : choisissez une date et restaurez.
 
 Le même écran exporte la liste dans un fichier, pour la mettre à l'abri ou changer de PC. Les mots de passe et les clés n'en font jamais partie.
 
@@ -86,7 +86,7 @@ Appuyez sur Ctrl+K, tapez quelques lettres, puis Entrée : le serveur s'ouvre. L
 | Ctrl+Maj+B | Afficher ou masquer la liste des serveurs |
 | Ctrl+Maj+F | Chercher dans ce que le serveur a affiché |
 | Ctrl+Maj+D | Afficher deux terminaux du même serveur côte à côte, ou revenir à un seul |
-| Ctrl+, | Régler les couleurs, la police, le comportement et ces raccourcis |
+| Ctrl+, | Régler les couleurs, la police, le comportement et ces raccourcis, comme la roue dentée en bas de la liste |
 
 ![Recherche d'un serveur avec Ctrl+K : les serveurs ouverts, puis ceux qui sont enregistrés](docs/captures/palette.png)
 
