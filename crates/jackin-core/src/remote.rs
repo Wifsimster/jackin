@@ -1,6 +1,6 @@
 //! Un `sh` distant, à côté du terminal, qui exécute un script de JackIn.
 
-use std::time::Duration;
+use std::{ops::Deref, sync::Arc, time::Duration};
 
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client::Msg};
 use tokio::time::timeout;
@@ -18,7 +18,35 @@ const READY: &str = "@ready";
 
 pub(crate) struct Remote {
     pub lines: Lines,
-    pub write: ChannelWriteHalf<Msg>,
+    pub write: Writer,
+}
+
+/// Ferme son canal en disparaissant : russh ne le fait pas, et le serveur n'en accorde que quelques-uns
+/// par connexion.
+pub(crate) struct Writer(Arc<ChannelWriteHalf<Msg>>);
+
+impl From<ChannelWriteHalf<Msg>> for Writer {
+    fn from(write: ChannelWriteHalf<Msg>) -> Self {
+        Self(Arc::new(write))
+    }
+}
+
+impl Deref for Writer {
+    type Target = ChannelWriteHalf<Msg>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        let write = self.0.clone();
+        // Sans exécuteur, JackIn s'arrête et la connexion avec lui.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { write.close().await });
+        }
+    }
 }
 
 impl Remote {
@@ -30,8 +58,9 @@ impl Remote {
         mut on_line: impl FnMut(&str),
     ) -> Result<Option<Self>, Error> {
         let channel = session.handle.channel_open_session().await?;
-        channel.exec(true, "sh").await?;
         let (read, write) = channel.split();
+        let write = Writer::from(write);
+        write.exec(true, "sh").await?;
         let mut lines = Lines {
             read,
             buffer: Vec::new(),
@@ -53,7 +82,6 @@ impl Remote {
         if matches!(started.await, Ok(Some(()))) {
             return Ok(Some(Self { lines, write }));
         }
-        let _ = write.close().await;
         Ok(None)
     }
 }

@@ -188,6 +188,21 @@ export type Measures = {
   processes: number
 }
 
+/** Ce qu'un agent doit connaître pour entrer. */
+export type AgentAccess = { url: string; token: string }
+
+/** Une commande qu'un agent demande à exécuter. */
+export type AgentOrder = {
+  id: number
+  server: string
+  address: string
+  command: string
+  /** Nom que l'agent se donne, parfois vide. */
+  agent: string
+  /** Durée maximale. */
+  seconds: number
+}
+
 export type WindowButton = "minimize" | "maximize" | "close"
 
 const ACK_STEP = 128 * 1024
@@ -344,6 +359,22 @@ export const isPortable = () => invoke<boolean>("is_portable")
 export const installUpdate = () => invoke("install_update")
 export const onUpdateReady = (handler: (version: string) => void) =>
   listen<string>("update-ready", (event) => handler(event.payload))
+
+/** Ouvre ou ferme l'accès des agents ; `renew` change le jeton. */
+export const setAgents = (enabled: boolean, renew = false) =>
+  invoke<AgentAccess | null>("set_agents", { enabled, renew })
+export const onAgentOrder = (handler: (order: AgentOrder) => void) =>
+  listen<AgentOrder>("agent-order", (event) => handler(event.payload))
+/** L'agent n'attend plus cette réponse. */
+export const onAgentWithdrawn = (handler: (id: number) => void) =>
+  listen<number>("agent-withdrawn", (event) => handler(event.payload))
+/** Un agent veut lire le terminal de cette session. */
+export const onAgentRead = (
+  handler: (question: { id: number; session: string }) => void,
+) =>
+  listen<{ id: number; session: string }>("agent-read", (event) =>
+    handler(event.payload),
+  )
 
 export const isMaximized = () => getCurrentWindow().isMaximized()
 export const pressWindowButton = (button: WindowButton) =>

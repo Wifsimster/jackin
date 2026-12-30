@@ -599,3 +599,77 @@ async fn throughput() {
         500.0 / start.elapsed().as_secs_f64()
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_runs_beside_the_terminal() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let terminal = open(&session, true).await;
+    let never = std::future::pending;
+    // `cat` se termine : son entrée est fermée.
+    let done = session
+        .exec("cat; echo sortie; echo erreur >&2; exit 3", never())
+        .await
+        .unwrap();
+    assert_eq!(done.stdout, "sortie\n");
+    assert_eq!(done.stderr, "erreur\n");
+    assert_eq!((done.status, done.stopped), (Some(3), false));
+    // Le terminal n'a rien vu passer, et répond toujours.
+    terminal.send("echo encore-$((40 + 2))\n");
+    terminal.wait_for("encore-42").await;
+    let screen = String::from_utf8_lossy(&terminal.screen.lock().unwrap()).into_owned();
+    assert!(!screen.contains("sortie"), "{screen}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_endless_command_is_stopped_on_the_server() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let pid = server.file("pid");
+    let command = format!("echo $$ > {}; echo début; exec sleep 300", pid.display());
+    let start = Instant::now();
+    let done = session
+        .exec(&command, tokio::time::sleep(Duration::from_secs(1)))
+        .await
+        .unwrap();
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert_eq!(done.stdout, "début\n");
+    assert_eq!((done.status, done.stopped), (None, true));
+    let pid = std::fs::read_to_string(pid).unwrap();
+    let alive = format!("kill -0 {}", pid.trim());
+    for _ in 0..50 {
+        let check = session.exec(&alive, std::future::pending()).await.unwrap();
+        if check.status != Some(0) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("la commande tourne encore");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_already_abandoned_never_starts() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    let mark = server.file("marque");
+    let command = format!("touch {}", mark.display());
+    // Plus que les dix canaux qu'OpenSSH accorde : chacun doit être rendu.
+    for _ in 0..12 {
+        let done = session.exec(&command, std::future::ready(())).await;
+        assert!(done.unwrap().stopped);
+    }
+    session.exec("true", std::future::pending()).await.unwrap();
+    assert!(!mark.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_single_measure_leaves_nothing_behind() {
+    let server = Sshd::start().await;
+    let session = server.login("id", None).await.unwrap();
+    // Plus que les dix canaux qu'OpenSSH accorde : chacun doit être rendu.
+    for _ in 0..12 {
+        let reading = session.measure().await.unwrap().expect("Linux se mesure");
+        assert!(reading.memory.total > 0);
+        assert!(reading.cpu.is_some());
+    }
+}

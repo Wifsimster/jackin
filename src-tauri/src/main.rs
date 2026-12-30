@@ -1,6 +1,7 @@
 // Pas de console Windows derrière l'application installée.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod diagnostics;
 mod journal;
 mod keys;
@@ -42,6 +43,7 @@ fn main() {
         .manage(sessions::Sessions::default())
         .manage(updates::Updates::default())
         .manage(rdp::Screens::default())
+        .manage(agents::Agents::default())
         .setup(|app| {
             journal::start(app.handle());
             vault::init();
@@ -58,6 +60,7 @@ fn main() {
             sessions::receive_input(context.app_handle(), request)
         })
         .invoke_handler(tauri::generate_handler![
+            agents::set_agents,
             diagnostics::interface_ready,
             diagnostics::measure,
             journal::show_journal,

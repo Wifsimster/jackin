@@ -9,7 +9,9 @@ import { MonitorBar, type MonitorSettings } from "@/components/monitor-bar"
 import { PasteDialog } from "@/components/prompts"
 import { SearchBar } from "@/components/search-bar"
 import {
+  answerPrompt,
   type MonitorEvent,
+  onAgentRead,
   type Reading,
   readClipboard,
   type SavedSession,
@@ -317,6 +319,17 @@ export function TerminalView({
       abandoned = true
     }
   }, [ready, look])
+
+  useEffect(() => {
+    if (!session) return
+    const listening = onAgentRead(({ id, session: asked }) => {
+      const term = terminal.current
+      // L'écran d'un programme comme vim, s'il occupe le terminal.
+      if (term && asked === session.id)
+        void answerPrompt(id, [readBuffer(term.buffer.active)])
+    })
+    return () => void listening.then((stop) => stop())
+  }, [session])
 
   const measured = visible && ready && monitor.enabled
   useEffect(() => {

@@ -77,6 +77,34 @@ async function openHand() {
   await gesture("prêt ?")
   return gesture
 }
+/** Se présente comme un agent MCP, et rend de quoi appeler ses outils. */
+async function openAgent({ url, token }) {
+  let session
+  const post = async (message) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(session && { "Mcp-Session-Id": session }),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", ...message }),
+    })
+    assert.ok(response.ok, `l'accès des agents répond ${response.status}`)
+    session ??= response.headers.get("mcp-session-id")
+    const events = (await response.text()).matchAll(/^data: *(\{.*)$/gm)
+    const answers = [...events].map(([, data]) => JSON.parse(data))
+    return answers.find((answer) => answer.id === message.id)?.result
+  }
+  const clientInfo = { name: "ci", version: "1" }
+  const params = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo }
+  await post({ id: 0, method: "initialize", params })
+  await post({ method: "notifications/initialized" })
+  let id = 0
+  return (name, args = {}) =>
+    post({ id: ++id, method: "tools/call", params: { name, arguments: args } })
+}
 const exceeded = []
 function compare(measures) {
   for (const [name, value] of Object.entries(measures)) {
@@ -210,6 +238,33 @@ try {
   await page.locator(".xterm-screen").click()
   await run("cmd /c set /a 2600+74")
   await waitForText("2674")
+
+  // Un agent se sert de la session, et rien ne part sans accord.
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "Agents" }).click()
+  await page.getByRole("switch", { name: /agents/ }).click()
+  await page.getByRole("button", { name: "Copier la configuration" }).waitFor()
+  await shot("3-agents")
+  await page.getByRole("button", { name: "Terminé" }).click()
+  const agent = await openAgent(
+    await page.evaluate(() =>
+      window.__TAURI_INTERNALS__.invoke("set_agents", { enabled: true, renew: false }),
+    ),
+  )
+  const [{ session: ours }] = (await agent("list_servers")).structuredContent.sessions
+  const terminal = await agent("read_terminal", { session: ours })
+  assert.match(terminal.content[0].text, /2674/)
+  const proposal = page.getByRole("dialog", { name: "Exécuter cette commande sur ce PC ?" })
+  for (const [action, check] of [
+    ["Refuser", (result) => assert.equal(result.isError, true)],
+    ["Exécuter", (result) => assert.match(result.structuredContent.stdout, /4242/)],
+  ]) {
+    const result = agent("run_command", { session: ours, command: "cmd /c set /a 4200+42" })
+    await proposal.getByRole("button", { name: action }).click()
+    check(await result)
+    await proposal.waitFor({ state: "hidden" })
+  }
+  await page.locator(".xterm-screen").click()
 
   // La reconnexion garde l'affichage, même si OpenSSH pour Windows efface l'écran.
   await run("exit")

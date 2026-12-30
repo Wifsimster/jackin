@@ -112,6 +112,14 @@ Une page encore en préparation sur le serveur s'ouvre dans le navigateur de vot
 
 ![Lien vers une page en préparation, ouvert depuis JackIn](docs/captures/lien.png)
 
+### Se faire aider par un agent
+
+Un agent, Claude Code par exemple, peut se servir de JackIn : il voit la liste de vos serveurs, l'état de ceux qui sont ouverts et ce qu'affiche leur terminal. Pour agir, il propose une commande ; JackIn vous la montre avec le serveur visé, et rien ne s'exécute sans votre accord.
+
+Cet accès est fermé au départ. Pour l'ouvrir : Réglages, « Agents », puis collez la commande proposée dans un terminal de votre PC. L'agent ne reçoit jamais vos mots de passe ni vos clés, mais ce qu'il lit part chez son fournisseur.
+
+![Demande d'accord avant d'exécuter la commande d'un agent](docs/captures/agent.png)
+
 ### Reprendre après une coupure
 
 Si la connexion tombe, ce qui était affiché reste à l'écran et JackIn se reconnecte tout seul dès que possible, au même endroit de la fenêtre.
@@ -164,6 +172,7 @@ Les nouvelles versions se téléchargent toutes seules, sauf pour la version por
 | Écran divisé, suivi de la santé du serveur, réglages | | Comptes utilisateurs |
 | Gestion des clés | Bureau à distance par un bastion | Versions Mac et Linux |
 | Bureau à distance | Interface en anglais | |
+| Accès des agents (MCP) | | |
 | Mises à jour intégrées | | |
 
 ## Pour l'équipe technique

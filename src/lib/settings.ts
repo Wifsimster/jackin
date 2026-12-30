@@ -14,6 +14,8 @@ export type Settings = {
   copyOnSelect: boolean
   reconnect: boolean
   restoreTabs: boolean
+  /** Laisse des agents se servir des sessions ouvertes. */
+  agents: boolean
   shortcuts: Shortcuts
 }
 
@@ -28,6 +30,7 @@ const defaults: Settings = {
   copyOnSelect: true,
   reconnect: true,
   restoreTabs: true,
+  agents: false,
   shortcuts: SHORTCUTS,
 }
 

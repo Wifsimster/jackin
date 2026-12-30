@@ -2,6 +2,7 @@
 
 mod auth;
 mod error;
+mod exec;
 mod install;
 mod keys;
 mod known_hosts;
@@ -15,6 +16,7 @@ mod tunnel;
 
 pub use auth::{Auth, agent_fingerprints, forget_from_agent, load_into_agent};
 pub use error::Error;
+pub use exec::Outcome;
 pub use keys::{
     KeyError, KeyFormat, KeyInfo, NewKey, PublicInfo, change_passphrase, describe_key,
     generate_key, import_key, list_keys, open_key,

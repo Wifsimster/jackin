@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/jackin-core", "crates/jackin-store", "crates/jackin-rdp", "src-tauri"]
-default-members = ["crates/jackin-core", "crates/jackin-store", "crates/jackin-rdp"]
+members = ["crates/jackin-core", "crates/jackin-store", "crates/jackin-rdp", "crates/jackin-mcp", "src-tauri"]
+default-members = ["crates/jackin-core", "crates/jackin-store", "crates/jackin-rdp", "crates/jackin-mcp"]
 resolver = "3"
 
 [workspace.package]
