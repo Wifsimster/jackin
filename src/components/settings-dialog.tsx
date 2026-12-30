@@ -20,6 +20,8 @@ import {
   SegmentedControlItem,
 } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
+import { type Agents, agentConfig, claudeCommand } from "@/lib/agents"
+import { writeClipboard } from "@/lib/backend"
 import { FONT_SIZES, fontFamily, type Settings, themeOf } from "@/lib/settings"
 import {
   isModifier,
@@ -39,7 +41,13 @@ const FONTS = [
   "Courier New",
   "Lucida Console",
 ]
-const TABS = ["Terminal", "Comportement", "Raccourcis", "À propos"] as const
+const TABS = [
+  "Terminal",
+  "Comportement",
+  "Raccourcis",
+  "Agents",
+  "À propos",
+] as const
 export type SettingsTab = (typeof TABS)[number]
 const NUMBER = new Intl.NumberFormat("fr")
 
@@ -54,6 +62,7 @@ export function SettingsDialog(
     /** Onglet montré à l'ouverture. */
     tab: SettingsTab
     portable: boolean
+    agents: Agents
     onReset: () => void
     onClose: () => void
   },
@@ -96,6 +105,13 @@ export function SettingsDialog(
             </Tabs.Panel>
             <Tabs.Panel className="outline-none" value="Raccourcis">
               <Keys onChange={onChange} settings={settings} />
+            </Tabs.Panel>
+            <Tabs.Panel className="outline-none" value="Agents">
+              <AgentAccess
+                agents={props.agents}
+                onChange={onChange}
+                settings={settings}
+              />
             </Tabs.Panel>
             <Tabs.Panel className="outline-none" value="À propos">
               <AboutPanel portable={props.portable} />
@@ -290,6 +306,90 @@ function Keys({ settings: { shortcuts }, onChange }: Props) {
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+function AgentAccess({
+  settings,
+  onChange,
+  agents: { access, error, renew },
+}: Props & { agents: Agents }) {
+  const [status, setStatus] = useState("")
+  const copy = (text: string, done: string) => () =>
+    void writeClipboard(text).then(
+      () => setStatus(done),
+      (reason) => setStatus(String(reason)),
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <Rows>
+        <Toggle
+          checked={settings.agents}
+          onChange={(agents) => {
+            setStatus("")
+            onChange({ agents })
+          }}
+        >
+          Laisser les agents de ce PC se servir de JackIn (MCP)
+        </Toggle>
+        {settings.agents && access && (
+          <>
+            <Row
+              hint="À coller une fois dans un terminal de ce PC."
+              label="Claude Code"
+            >
+              <Button
+                onClick={copy(claudeCommand(access), "Commande copiée.")}
+                size="sm"
+                variant="outline"
+              >
+                Copier la commande
+              </Button>
+            </Row>
+            <Row hint={access.url} label="Autre agent">
+              <Button
+                onClick={copy(agentConfig(access), "Configuration copiée.")}
+                size="sm"
+                variant="outline"
+              >
+                Copier la configuration
+              </Button>
+            </Row>
+            <Row
+              hint="Les agents déjà réglés n'entreront plus : il faudra recopier."
+              label="Jeton d'accès"
+            >
+              <Button
+                onClick={() => {
+                  renew()
+                  setStatus("Jeton changé.")
+                }}
+                size="sm"
+                variant="outline"
+              >
+                Changer
+              </Button>
+            </Row>
+          </>
+        )}
+      </Rows>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-xs">
+        <li>
+          Un agent voit la liste de tes serveurs, leurs mesures et ce
+          qu'affichent les terminaux ouverts. Ce qu'il lit part chez son
+          fournisseur.
+        </li>
+        <li>Chaque commande attend ton accord. Rien ne s'exécute sans toi.</li>
+        <li>Il ne reçoit jamais tes mots de passe ni tes clés.</li>
+      </ul>
+      <p aria-live="polite" className="min-h-5">
+        {settings.agents && error ? (
+          <span className="text-destructive-foreground">{error}</span>
+        ) : (
+          status
+        )}
+      </p>
     </div>
   )
 }

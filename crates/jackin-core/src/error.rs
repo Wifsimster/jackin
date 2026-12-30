@@ -50,6 +50,10 @@ pub enum Error {
     Agent(String),
     #[error("Le serveur a refusé d'ouvrir un terminal")]
     ShellRefused,
+    #[error("Le serveur a refusé d'exécuter la commande")]
+    CommandRefused,
+    #[error("Connexion coupée pendant la commande : elle a pu s'exécuter en partie")]
+    CommandLost,
     #[error("Clé non installée : {0}")]
     Authorize(String),
     #[error("Tunnel impossible : {0}")]

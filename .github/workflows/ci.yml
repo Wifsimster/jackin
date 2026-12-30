@@ -43,8 +43,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: cargo fmt --all --check
-      - run: cargo clippy -p jackin-core -p jackin-store -p jackin-rdp --all-targets -- -D warnings
-      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp
+      - run: cargo clippy -p jackin-core -p jackin-store -p jackin-rdp -p jackin-mcp --all-targets -- -D warnings
+      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp -p jackin-mcp
 
   windows:
     needs: version
@@ -61,7 +61,7 @@ jobs:
         with: { components: clippy }
       - uses: swatinem/rust-cache@v2
       - run: npm ci
-      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp
+      - run: cargo test -p jackin-core -p jackin-store -p jackin-rdp -p jackin-mcp
       # L'application embarque l'interface : il faut la construire avant de l'analyser.
       - run: npm run build
       - run: cargo clippy -p jackin --all-targets -- -D warnings

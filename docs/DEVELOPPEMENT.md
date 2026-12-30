@@ -11,6 +11,7 @@ Console SSH et Bureau à distance pour Windows : Rust (Tauri 2, russh, IronRDP),
 |---|---|
 | `crates/jackin-core` | SSH, authentification, clés, tunnels, liens, moniteur du serveur. Sans interface, testable partout |
 | `crates/jackin-rdp` | Bureau à distance : connexion, certificats acceptés, images et gestes. Sans interface |
+| `crates/jackin-mcp` | Accès des agents : serveur MCP local et ses outils. Sans interface |
 | `crates/jackin-store` | Sessions enregistrées, import MobaXterm |
 | `src-tauri` | Fenêtre, commandes, mises à jour |
 | `src` | Interface React |
@@ -36,7 +37,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak`, copies datées dans `sauvegardes` |
 | Clés | `%USERPROFILE%\.ssh`, au format OpenSSH |
 | Certificats RDP acceptés | `%APPDATA%\dev.jackin.app\certificats-rdp.txt`, un serveur par ligne ; effacer une ligne le fait redemander |
-| Mots de passe et passphrases retenus | Gestionnaire d'identification Windows, service « JackIn » |
+| Mots de passe et passphrases retenus, jeton des agents | Gestionnaire d'identification Windows, service « JackIn » |
 
 ## Publier une version
 

@@ -1,4 +1,5 @@
 // Refait les captures du README, avec des serveurs fictifs : npm run build, puis node scripts/captures.mjs
+// Des noms de captures en arguments ne refont que celles-là.
 import { chromium } from "@playwright/test"
 import { preview } from "vite"
 
@@ -94,6 +95,11 @@ function fakeBackend({ data, expanded }) {
           args.output.onmessage(new TextEncoder().encode(text).buffer)
         window.started++
       }
+      if (command === "plugin:event|listen")
+        window.fire = {
+          ...window.fire,
+          [args.event]: (payload) => callbacks[args.handler]({ payload }),
+        }
       return answers[command] ?? null
     },
     transformCallback: (handler) => callbacks.push(handler) - 1,
@@ -224,6 +230,25 @@ const CAPTURES = {
       await page.mouse.move(at[0] + 4, at[1])
     },
   },
+  agent: {
+    size: [1000, 480],
+    run: async (page) => {
+      await connect(page, "Site vitrine", [["/", 45], ["/data", 62]])
+      await write(page, PUBLISHED)
+      await page.evaluate(() =>
+        window.fire["agent-order"]({
+          id: 1,
+          server: "Site vitrine",
+          address: "camille@web.boutique.example:22",
+          command: "journalctl -u recherche --since '10 min ago' | tail -50",
+          agent: "claude-code",
+          seconds: 60,
+        }),
+      )
+      const accept = page.getByRole("button", { name: "Exécuter" })
+      await accept.and(page.locator(":enabled")).waitFor()
+    },
+  },
   confiance: {
     size: [1000, 480],
     run: async (page) => {
@@ -251,6 +276,7 @@ const server = await preview({ preview: { port: 4180, strictPort: true } })
 const browser = await chromium.launch({ channel: "chrome" })
 try {
   for (const [name, { size, clip, expanded, run }] of Object.entries(CAPTURES)) {
+    if (process.argv.length > 2 && !process.argv.includes(name)) continue
     const [width, height] = size
     const page = await browser.newPage({
       deviceScaleFactor: 2,

@@ -10,10 +10,12 @@ use jackin_core::{
     Auth, BoxFuture, Credits, End, Hop, HostKeyQuestion, Input, LinkTarget, Prompter, Questions,
     Reading, Secret, Session, SessionOptions, classify_link,
 };
+use jackin_mcp::Terminal;
 use jackin_store::SavedSession;
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{
-    AppHandle, Manager, State,
+    AppHandle, Emitter, Manager, State,
     async_runtime::JoinHandle,
     http::{Request, Response},
     ipc::{Channel, InvokeResponseBody},
@@ -23,6 +25,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
 use crate::{
+    agents,
     keys::ssh_folder,
     rdp::{self, Pointer},
     vault,
@@ -42,9 +45,61 @@ impl Sessions {
             prompts: self.prompts.clone(),
         }
     }
+
+    /// Terminaux connectés, tels que les agents les voient.
+    pub fn connected(&self) -> Vec<Terminal> {
+        let live = lock(&self.live);
+        let connected = live.values().filter(|live| live.session.is_some());
+        connected.map(|live| live.about.clone()).collect()
+    }
+
+    pub fn find(&self, id: &str) -> Option<(Terminal, Arc<Session>)> {
+        let live = lock(&self.live);
+        let live = live.get(id)?;
+        Some((live.about.clone(), live.session.clone()?))
+    }
+}
+
+pub fn address(session: &SavedSession) -> String {
+    let jackin_store::Hop {
+        user, host, port, ..
+    } = &session.target;
+    let at = if user.is_empty() { "" } else { "@" };
+    format!("{user}{at}{host}:{port}")
+}
+
+pub fn name(session: &SavedSession) -> String {
+    if session.name.is_empty() {
+        address(session)
+    } else {
+        session.name.clone()
+    }
+}
+
+/// Pose à la page une question qui ne vient pas d'une session. `None` : elle refuse. Abandonnée, la
+/// question est retirée de l'écran, et une réponse tardive reste sans effet.
+pub async fn ask_window(
+    app: &AppHandle,
+    event: &str,
+    question: impl FnOnce(u64) -> Value,
+) -> Option<Vec<String>> {
+    struct Asked<'a>(&'a AppHandle, u64);
+    impl Drop for Asked<'_> {
+        fn drop(&mut self) {
+            let prompts = &self.0.state::<Sessions>().prompts;
+            if lock(&prompts.waiting).remove(&self.1).is_some() {
+                agents::withdraw(self.0, self.1);
+            }
+        }
+    }
+    let (id, reply) = app.state::<Sessions>().prompts.expect();
+    let _asked = Asked(app, id);
+    app.emit(event, question(id)).ok()?;
+    reply.await.ok().flatten().map(|reply| reply.answers)
 }
 
 struct Live {
+    about: Terminal,
     input: mpsc::UnboundedSender<Input>,
     credits: Arc<Credits>,
     /// Vrai quand le moniteur de cette session est à l'écran.
@@ -57,6 +112,15 @@ struct Live {
 struct Prompts {
     next: AtomicU64,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Option<Reply>>>>,
+}
+
+impl Prompts {
+    fn expect(&self) -> (u64, oneshot::Receiver<Option<Reply>>) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (sender, receiver) = oneshot::channel();
+        lock(&self.waiting).insert(id, sender);
+        (id, receiver)
+    }
 }
 
 struct Reply {
@@ -141,9 +205,7 @@ pub struct WindowPrompter {
 
 impl WindowPrompter {
     fn ask(&self, event: impl FnOnce(u64) -> Event) -> oneshot::Receiver<Option<Reply>> {
-        let id = self.prompts.next.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
-        lock(&self.prompts.waiting).insert(id, sender);
+        let (id, receiver) = self.prompts.expect();
         let _ = self.events.send(event(id));
         receiver
     }
@@ -236,6 +298,11 @@ pub fn start_session(
     output: Channel<InvokeResponseBody>,
     events: Channel<Event>,
 ) -> Result<(), String> {
+    let about = Terminal {
+        session: id.clone(),
+        name: name(&session),
+        address: address(&session),
+    };
     let options = options(&app, session)?;
     let (input, commands) = mpsc::unbounded_channel();
     let credits = Arc::new(Credits::default());
@@ -296,6 +363,7 @@ pub fn start_session(
     live.insert(
         id,
         Live {
+            about,
             input,
             credits,
             monitor,

@@ -48,6 +48,10 @@ impl Library {
         }
     }
 
+    pub fn sessions(&self) -> Result<Vec<SavedSession>, String> {
+        self.with(|store| Ok(store.sessions().to_vec()))
+    }
+
     pub fn session(&self, id: &str) -> Result<SavedSession, String> {
         let found = self.with(|store| Ok(store.sessions().iter().find(|s| s.id == id).cloned()))?;
         found.ok_or_else(|| "Cette session n'existe plus".into())

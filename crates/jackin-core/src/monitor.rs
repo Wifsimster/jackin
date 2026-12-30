@@ -5,7 +5,7 @@ use std::{collections::HashMap, time::Duration};
 use serde::Serialize;
 use tokio::{
     sync::watch,
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout},
 };
 
 use crate::{Error, Session, remote::Remote};
@@ -14,6 +14,9 @@ const INTERVAL: Duration = Duration::from_secs(2);
 /// Les pourcentages comparent deux mesures : la deuxième suit de près la première.
 const FIRST_INTERVAL: Duration = Duration::from_millis(500);
 const DISKS_INTERVAL: Duration = Duration::from_secs(30);
+/// Pour une mesure isolée ; `df` peut tarder sans la retenir.
+const MEASURE_TIMEOUT: Duration = Duration::from_secs(15);
+const MEASURE_ATTEMPTS: usize = 4;
 
 const SCRIPT: &str = include_str!("monitor.sh");
 
@@ -63,6 +66,27 @@ pub struct Disk {
 }
 
 impl Session {
+    /// Une seule mesure, à part du moniteur affiché. `None` si le serveur ne s'y prête pas.
+    pub async fn measure(&self) -> Result<Option<Reading>, Error> {
+        let (visible, watched) = watch::channel(true);
+        let mut visible = Some(visible);
+        let mut latest = None;
+        let mut attempts = 0;
+        let monitor = self.monitor(watched, |reading| {
+            attempts += 1;
+            let complete = reading.cpu.is_some() && !reading.disks.is_empty();
+            latest = Some(reading);
+            if complete || attempts >= MEASURE_ATTEMPTS {
+                visible = None;
+            }
+        });
+        // Hors délai, ce qui est déjà mesuré reste bon à prendre.
+        if let Ok(ended) = timeout(MEASURE_TIMEOUT, monitor).await {
+            ended?;
+        }
+        Ok(latest)
+    }
+
     /// Mesure tant que `visible` est vrai. Retourne si le serveur ne s'y prête pas : autre chose
     /// que Linux, ou commandes refusées.
     pub async fn monitor(

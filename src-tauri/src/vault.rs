@@ -19,6 +19,26 @@ fn entry(secret: &Secret) -> Result<Entry, Error> {
     Entry::new("JackIn", &name)
 }
 
+/// Ce qu'un agent présente pour entrer. Créé la première fois, puis à chaque `renew`.
+pub fn agent_token(renew: bool) -> Result<String, String> {
+    let read = || -> Result<String, Error> {
+        let entry = Entry::new("JackIn", "agents")?;
+        if !renew {
+            match entry.get_password() {
+                Err(Error::NoEntry) => {}
+                known => return known,
+            }
+        }
+        let token: String = rand::random::<[u8; 32]>()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        entry.set_password(&token)?;
+        Ok(token)
+    };
+    read().map_err(|e| format!("Coffre Windows inaccessible, accès des agents impossible : {e}"))
+}
+
 pub fn recall(secret: &Secret) -> Option<Zeroizing<String>> {
     entry(secret).ok()?.get_password().ok().map(Zeroizing::new)
 }

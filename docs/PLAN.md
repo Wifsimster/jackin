@@ -42,6 +42,7 @@ Un installeur Windows (NSIS), un paquet MSI et une version portable, produits pa
 | Démarrage | Reconnecte les sessions encore ouvertes à la fermeture, et réessaie si le réseau manque. Une session quittée ou refusée garde son onglet, sans se reconnecter. Se coupe dans les réglages |
 | Mises à jour | Téléchargées en arrière-plan, signées, installées seulement au clic. Un MSI se met à jour par un MSI ; la version portable signale la nouvelle version et ouvre la page de téléchargement. Installeurs dans le dépôt public `jackin-releases`, copiés dans les releases du dépôt privé du code |
 | Sans carte graphique | Rendu classique du terminal : WebGL émulé est bien plus lent |
+| Agents (MCP) | JackIn est un serveur MCP, fermé par défaut. [Détail](#agents) |
 | Verrouillage | Repose sur la session Windows ; pas de mot de passe maître en V1 |
 | Langue | Français et anglais |
 
@@ -116,6 +117,25 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 - Presse-papiers : du texte seulement. Celui de ce PC est lu quand l'écran distant prend le clavier, et le serveur ne voit pas ce qui se copie ensuite ailleurs. Ce qui est copié là-bas arrive tout de suite. Le module natif d'IronRDP demanderait une fenêtre et sa boucle de messages par session. Réglage par session, actif par défaut comme dans le client de Windows.
 - À venir, dans l'ordre : bastion SSH, passerelle RD Gateway, son et disques.
 
+## Agents
+Serveur MCP (HTTP « streamable », [rmcp](https://github.com/modelcontextprotocol/rust-sdk)) sur `127.0.0.1:47822`, ouvert dans Réglages → « Agents ».
+
+| Outil | Effet | Accord |
+|---|---|---|
+| `list_servers` | Serveurs enregistrés et sessions connectées | Non |
+| `read_terminal` | Dernières lignes d'un terminal | Non |
+| `server_status` | Une mesure du moniteur | Non |
+| `run_command` | Une commande, sur un canal à part du terminal | À chaque fois |
+
+- Un jeton, gardé dans le coffre Windows et exigé à chaque requête ; en changer coupe les agents déjà réglés. Les requêtes d'une page web sont refusées.
+- Seulement les sessions déjà connectées : un agent n'ouvre aucune connexion.
+- La commande s'affiche telle qu'elle partira. Un caractère invisible ou qui change l'ordre du texte la fait refuser avant même la question.
+- L'accord se donne à la souris ou par Ctrl+Entrée, après un instant, et une fois la fin de la commande vue : ni une frappe ni un double clic destinés à autre chose ne valent accord.
+- Sans réponse en 5 minutes, si l'agent renonce ou s'il disparaît, la question disparaît et rien n'est lancé.
+- Durée limitée à 60 s par défaut, 10 minutes au plus. De chaque sortie, les 16 premiers et 16 derniers Ko sont gardés.
+- Le journal note le serveur et la réponse, jamais la commande : elle peut contenir un secret.
+- Écartés : l'accord retenu par serveur, et le Bureau à distance.
+
 ## Architecture
 - Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.
 - React : affichage et saisie. Ne reçoit jamais de clé privée.
@@ -158,6 +178,7 @@ Rust 1.100.1 · Node 24 LTS (≥ 24.0, exigé par Vitest 5) · cible `x86_64-pc-
 | serde / serde_json / toml | 1.0.230 / 1.0.157 / 1.2.3 |
 | keyring-core / windows-native-keyring-store | 1.1.0 / 1.1.0 |
 | ssh2-config | 0.10.0 |
+| rmcp / axum | 3.17.1 / 0.8 |
 | thiserror / tracing / tracing-subscriber | 2.0.21 / 0.1.45 / 0.3.24 |
 | zeroize / uuid / bytes / url | 1.9.2 / 1.29.3 / 1.12.2 / 2.5.9 |
 
