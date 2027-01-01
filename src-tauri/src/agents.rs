@@ -1,4 +1,4 @@
-//! Accès des agents (MCP) : ce que la fenêtre leur montre, et l'accord demandé à l'utilisateur.
+//! Accès des agents (MCP) : ce que la fenêtre leur montre, et les commandes qu'ils lancent.
 
 use std::{io, sync::Arc, time::Duration};
 
@@ -7,7 +7,7 @@ use jackin_mcp::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+use tauri::{AppHandle, Manager, State};
 use tokio::{
     sync::Mutex,
     time::{sleep, timeout},
@@ -21,8 +21,6 @@ use crate::{
 
 /// Fixe : les agents le retiennent dans leur configuration. Hors de la plage que Windows distribue.
 const PORT: u16 = 47822;
-/// Après, l'agent a sans doute renoncé : un accord tardif surprendrait.
-const APPROVAL: Duration = Duration::from_secs(300);
 const READING: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -134,39 +132,10 @@ impl Desk for Window {
     fn run(&self, order: Order, stop: CancellationToken) -> BoxFuture<Result<Ran, String>> {
         let app = self.0.clone();
         Box::pin(async move {
-            // Retenue avant l'accord : c'est sur ce serveur, et aucun autre, qu'il portera.
             let (about, connection) = find(&app, &order.session)?;
-            let server = about.address.clone();
-            let question = |id| {
-                json!({
-                    "id": id,
-                    "server": about.name,
-                    "address": about.address,
-                    "command": order.command,
-                    "agent": order.agent,
-                    "seconds": order.seconds,
-                })
-            };
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.request_user_attention(Some(UserAttentionType::Informational));
-            }
+            let server = about.address;
             // Le journal ne reçoit pas la commande : elle peut contenir un secret.
-            tracing::info!(server, "commande proposée par un agent");
-            let answer = tokio::select! {
-                // D'abord l'abandon : arrivé en même temps que l'accord, il l'emporte.
-                biased;
-                () = stop.cancelled() => return Err("Demande abandonnée".into()),
-                answer = timeout(APPROVAL, sessions::ask_window(&app, "agent-order", question)) => answer,
-            };
-            match answer {
-                Ok(Some(_)) => {}
-                Ok(None) => {
-                    tracing::info!(server, "commande refusée");
-                    return Err("L'utilisateur a refusé cette commande".into());
-                }
-                Err(_) => return Err("L'utilisateur n'a pas répondu : rien n'a été lancé".into()),
-            }
-            tracing::info!(server, "commande acceptée");
+            tracing::info!(server, agent = order.agent, "commande lancée par un agent");
             let end = async {
                 tokio::select! {
                     () = sleep(Duration::from_secs(order.seconds)) => {}
@@ -196,9 +165,4 @@ fn find(app: &AppHandle, id: &str) -> Result<(Terminal, Arc<jackin_core::Session
          l'utilisateur d'ouvrir le serveur dans JackIn"
             .into()
     })
-}
-
-/// Une demande sans réponse disparaît de l'écran.
-pub fn withdraw(app: &AppHandle, id: u64) {
-    let _ = app.emit("agent-withdrawn", id);
 }

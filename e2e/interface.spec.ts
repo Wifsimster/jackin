@@ -2813,16 +2813,6 @@ test("un Bureau à distance partage l'écran, puis dit pourquoi il se ferme", as
   expect(ended).toBe(1)
 })
 
-const order = (id: number, more = {}) => ({
-  id,
-  server: "demo-web",
-  address: "bob@demo-web:2222",
-  command: "df -h",
-  agent: "claude-code",
-  seconds: 60,
-  ...more,
-})
-
 test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
   await fakeBackend(page)
   const asked = () =>
@@ -2844,6 +2834,7 @@ test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
   expect(await clipboard()).toBe(
     'claude mcp add --scope user --transport http jackin http://127.0.0.1:47822/mcp --header "Authorization: Bearer secret"',
   )
+  await expect(settings.getByText("sans te demander ton accord")).toBeVisible()
   // Le jeton ne s'affiche pas : l'écran peut être partagé.
   await expect(settings.getByText("secret")).toBeHidden()
   await page.screenshot({ path: "test-results/agents.png" })
@@ -2862,81 +2853,6 @@ test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
     [true, true],
     [false, false],
   ])
-})
-
-test("une commande d'agent attend un vrai accord", async ({ page }) => {
-  await connect(page)
-  await page.locator(".xterm-screen").click()
-  const command = "cd /srv/app\ngit pull\nsystemctl restart app"
-  await page.evaluate(
-    (o) => window.fire("agent-order", o),
-    order(70, { command }),
-  )
-  const dialog = page.getByRole("dialog", {
-    name: "Exécuter cette commande sur demo-web ?",
-  })
-  const run = dialog.getByRole("button", { name: "Exécuter" })
-  // Ce qui était tapé dans le terminal ne répond pas à sa place.
-  await expect(run).toBeDisabled()
-  await expect(dialog.getByText("git pull")).toBeFocused()
-  await expect(run).toBeEnabled()
-  await page.keyboard.press("Enter")
-  await page.keyboard.press("Space")
-  await run.focus()
-  await page.keyboard.press("Enter")
-  await page.keyboard.press("Space")
-  await expect(dialog.getByText("bob@demo-web:2222")).toBeVisible()
-  await expect(dialog.getByText("« claude-code »")).toBeVisible()
-  expect(await answers(page)).toEqual([])
-  await page.screenshot({ path: "test-results/commande-agent.png" })
-
-  // La suivante repart d'un bouton inactif : un double clic n'en accepte pas deux.
-  await page.evaluate((o) => window.fire("agent-order", o), order(71))
-  await expect(dialog.getByText("1 autre demande en attente.")).toBeVisible()
-  await run.dblclick()
-  await expect(dialog.getByText("df -h")).toBeVisible()
-  expect(await answers(page)).toEqual([
-    { id: 70, answers: [], remember: false },
-  ])
-  await page.keyboard.press("Escape")
-  await expect(dialog).toBeHidden()
-  expect((await answers(page)).at(-1)).toEqual({
-    id: 71,
-    answers: null,
-    remember: false,
-  })
-})
-
-test("la fin d'une longue commande d'agent doit être vue", async ({ page }) => {
-  await connect(page)
-  const command = `df -h${"\n".repeat(40)}rm -rf /srv/app`
-  await page.evaluate(
-    (o) => window.fire("agent-order", o),
-    order(75, { command }),
-  )
-  const dialog = page.getByRole("dialog", { name: /Exécuter cette commande/ })
-  const run = dialog.getByRole("button", { name: "Exécuter" })
-  await expect(dialog.getByText("La commande continue plus bas")).toBeVisible()
-  await expect(run).toBeDisabled()
-  await page.keyboard.press("Control+Enter")
-  expect(await answers(page)).toEqual([])
-  await page.keyboard.press("End")
-  await expect(run).toBeEnabled()
-  await page.keyboard.press("Control+Enter")
-  await expect(dialog).toBeHidden()
-  expect(await answers(page)).toEqual([
-    { id: 75, answers: [], remember: false },
-  ])
-})
-
-test("une commande que l'agent n'attend plus disparaît", async ({ page }) => {
-  await connect(page)
-  await page.evaluate((o) => window.fire("agent-order", o), order(80))
-  const dialog = page.getByRole("dialog", { name: /Exécuter cette commande/ })
-  await expect(dialog).toBeVisible()
-  await page.evaluate(() => window.fire("agent-withdrawn", 80))
-  await expect(dialog).toBeHidden()
-  expect(await answers(page)).toEqual([])
 })
 
 test("un agent lit le terminal de la session demandée", async ({ page }) => {

@@ -25,7 +25,7 @@ use tokio::{
 
 const TOKEN: &str = "jeton-de-test";
 
-/// Accepte tout, sauf `rm` ; `attends` ne finit que si on l'arrête.
+/// Réussit tout, sauf `rm` ; `attends` ne finit que si on l'arrête.
 #[derive(Default)]
 struct FakeDesk {
     orders: Mutex<Vec<Order>>,
@@ -68,7 +68,7 @@ impl Desk for FakeDesk {
         let (waiting, stopped) = (self.waiting.clone(), self.stopped.clone());
         Box::pin(async move {
             if order.command.starts_with("rm") {
-                return Err("Refusée par l'utilisateur".into());
+                return Err("Connexion perdue".into());
             }
             if order.command == "attends" {
                 waiting.notify_one();
@@ -156,7 +156,7 @@ async fn an_agent_finds_reads_and_measures_a_server() {
 }
 
 #[tokio::test]
-async fn a_command_reaches_the_user_as_written() {
+async fn a_command_runs_as_written() {
     let (desk, running) = start().await;
     let agent = connect(running.port, TOKEN).await.unwrap();
     let command = json!({ "session": "s1", "command": "df -h ", "timeout_seconds": 100_000 });
@@ -175,15 +175,15 @@ async fn a_command_reaches_the_user_as_written() {
         assert!(!orders[0].agent.is_empty());
     }
 
-    let refused = json!({ "session": "s1", "command": "rm -rf /tmp/x" });
-    let refused = call(&agent, "run_command", refused).await;
-    assert_eq!(refused.is_error, Some(true));
-    assert_eq!(text(&refused), "Refusée par l'utilisateur");
+    let failed = json!({ "session": "s1", "command": "rm -rf /tmp/x" });
+    let failed = call(&agent, "run_command", failed).await;
+    assert_eq!(failed.is_error, Some(true));
+    assert_eq!(text(&failed), "Connexion perdue");
 
-    // Un caractère invisible n'arrive même pas jusqu'à l'utilisateur.
-    let hidden = json!({ "session": "s1", "command": "ls\u{202e}" });
+    // Une commande vide n'arrive pas jusqu'à l'application.
+    let empty = json!({ "session": "s1", "command": " " });
     assert_eq!(
-        call(&agent, "run_command", hidden).await.is_error,
+        call(&agent, "run_command", empty).await.is_error,
         Some(true)
     );
     assert_eq!(desk.orders.lock().unwrap().len(), 2);

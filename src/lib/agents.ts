@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react"
-import {
-  type AgentAccess,
-  type AgentOrder,
-  answerPrompt,
-  onAgentOrder,
-  onAgentWithdrawn,
-  setAgents,
-} from "@/lib/backend"
+import { type AgentAccess, setAgents } from "@/lib/backend"
 
 export type Agents = {
   /** `null` tant que l'accès n'est pas ouvert. */
@@ -17,24 +10,13 @@ export type Agents = {
   renew: () => void
 }
 
-const without = (orders: AgentOrder[], id: number) =>
-  orders.filter((order) => order.id !== id)
-
-/** Ouvre l'accès des agents selon le réglage, et tient la file de leurs commandes à approuver. */
-export function useAgents(enabled: boolean, onFail: (reason: unknown) => void) {
+/** Ouvre l'accès des agents selon le réglage. */
+export function useAgents(
+  enabled: boolean,
+  onFail: (reason: unknown) => void,
+): Agents {
   const [access, setAccess] = useState<AgentAccess | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [orders, setOrders] = useState<AgentOrder[]>([])
-
-  useEffect(() => {
-    const listening = [
-      onAgentOrder((order) => setOrders((all) => [...all, order])),
-      onAgentWithdrawn((id) => setOrders((all) => without(all, id))),
-    ]
-    return () => {
-      for (const listener of listening) void listener.then((stop) => stop())
-    }
-  }, [])
 
   const apply = async (renew: boolean, isCurrent = () => true) => {
     try {
@@ -58,12 +40,7 @@ export function useAgents(enabled: boolean, onFail: (reason: unknown) => void) {
     }
   }, [enabled])
 
-  const answer = (id: number, accepted: boolean) => {
-    void answerPrompt(id, accepted ? [] : null)
-    setOrders((all) => without(all, id))
-  }
-  const agents: Agents = { access, error, renew: () => void apply(true) }
-  return { agents, orders, answer }
+  return { access, error, renew: () => void apply(true) }
 }
 
 /** À coller dans un terminal, pour Claude Code. */

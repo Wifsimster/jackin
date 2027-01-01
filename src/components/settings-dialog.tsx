@@ -380,7 +380,10 @@ function AgentAccess({
           qu'affichent les terminaux ouverts. Ce qu'il lit part chez son
           fournisseur.
         </li>
-        <li>Chaque commande attend ton accord. Rien ne s'exécute sans toi.</li>
+        <li>
+          Il exécute ses commandes sur les sessions ouvertes, avec tes droits et
+          sans te demander ton accord.
+        </li>
         <li>Il ne reçoit jamais tes mots de passe ni tes clés.</li>
       </ul>
       <p aria-live="polite" className="min-h-5">

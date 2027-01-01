@@ -239,7 +239,7 @@ try {
   await run("cmd /c set /a 2600+74")
   await waitForText("2674")
 
-  // Un agent se sert de la session, et rien ne part sans accord.
+  // Un agent se sert de la session, sans que personne ne valide.
   await page.getByRole("button", { name: "Réglages" }).click()
   await page.getByRole("tab", { name: "Agents" }).click()
   await page.getByRole("switch", { name: /agents/ }).click()
@@ -254,16 +254,9 @@ try {
   const [{ session: ours }] = (await agent("list_servers")).structuredContent.sessions
   const terminal = await agent("read_terminal", { session: ours })
   assert.match(terminal.content[0].text, /2674/)
-  const proposal = page.getByRole("dialog", { name: "Exécuter cette commande sur ce PC ?" })
-  for (const [action, check] of [
-    ["Refuser", (result) => assert.equal(result.isError, true)],
-    ["Exécuter", (result) => assert.match(result.structuredContent.stdout, /4242/)],
-  ]) {
-    const result = agent("run_command", { session: ours, command: "cmd /c set /a 4200+42" })
-    await proposal.getByRole("button", { name: action }).click()
-    check(await result)
-    await proposal.waitFor({ state: "hidden" })
-  }
+  const command = "cmd /c set /a 4200+42"
+  const ran = await agent("run_command", { session: ours, command })
+  assert.match(ran.structuredContent.stdout, /4242/)
   await page.locator(".xterm-screen").click()
 
   // La reconnexion garde l'affichage, même si OpenSSH pour Windows efface l'écran.

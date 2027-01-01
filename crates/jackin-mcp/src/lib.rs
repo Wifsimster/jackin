@@ -29,7 +29,7 @@ pub trait Desk: Send + Sync + 'static {
     /// Tout ce qu'affiche le terminal, historique compris.
     fn read(&self, session: String) -> BoxFuture<Result<String, String>>;
     fn measure(&self, session: String) -> BoxFuture<Result<serde_json::Value, String>>;
-    /// Ne lance rien sans l'accord de l'utilisateur. `stop` : plus personne n'attend la réponse.
+    /// Lance la commande aussitôt, sans rien demander à l'utilisateur. `stop` : plus personne n'attend la réponse.
     fn run(&self, order: Order, stop: CancellationToken) -> BoxFuture<Result<Ran, String>>;
 }
 
@@ -61,7 +61,7 @@ pub struct Terminal {
     pub address: String,
 }
 
-/// Une commande qu'un agent demande à exécuter.
+/// Une commande qu'un agent exécute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
     pub session: String,
