@@ -37,6 +37,7 @@ Sous Windows : Node 24, Rust stable et les Build Tools C++ de Visual Studio, pui
 | Sessions | `%APPDATA%\dev.jackin.app\sessions.toml`, version précédente dans `sessions.bak`, copies datées dans `sauvegardes` |
 | Clés | `%USERPROFILE%\.ssh`, au format OpenSSH |
 | Certificats RDP acceptés | `%APPDATA%\dev.jackin.app\certificats-rdp.txt`, un serveur par ligne ; effacer une ligne le fait redemander |
+| Historique des agents | `%LOCALAPPDATA%\dev.jackin.app\logs\agents.jsonl`, mis de côté dans `agents.ancien.jsonl` au-delà de 2 Mo |
 | Mots de passe et passphrases retenus, jeton des agents | Gestionnaire d'identification Windows, service « JackIn » |
 
 ## Publier une version

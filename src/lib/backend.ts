@@ -191,6 +191,25 @@ export type Measures = {
 /** Ce qu'un agent doit connaître pour entrer. */
 export type AgentAccess = { url: string; token: string }
 
+/** Une action d'un agent. Dates en millisecondes depuis 1970. */
+export type AgentAction = {
+  id: string
+  at: number
+  /** Nom que l'agent se donne, parfois vide. */
+  agent: string
+  tool: string
+  server?: string
+  address?: string
+  command?: string
+  /** Absente tant que l'action dure, ou si JackIn s'est arrêté entre-temps. */
+  end?: {
+    at: number
+    error?: string
+    status?: number
+    stopped: boolean
+  } | null
+}
+
 export type WindowButton = "minimize" | "maximize" | "close"
 
 const ACK_STEP = 128 * 1024
@@ -351,6 +370,13 @@ export const onUpdateReady = (handler: (version: string) => void) =>
 /** Ouvre ou ferme l'accès des agents ; `renew` change le jeton. */
 export const setAgents = (enabled: boolean, renew = false) =>
   invoke<AgentAccess | null>("set_agents", { enabled, renew })
+/** De la plus récente à la plus ancienne. */
+export const listAgentActions = () =>
+  invoke<AgentAction[]>("list_agent_actions")
+export const showAgentHistory = () => invoke("show_agent_history")
+/** Un agent commence ou finit une action. */
+export const onAgentAction = (handler: () => void) =>
+  listen("agent-action", handler)
 /** Un agent veut lire le terminal de cette session. */
 export const onAgentRead = (
   handler: (question: { id: number; session: string }) => void,

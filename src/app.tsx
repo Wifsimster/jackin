@@ -20,6 +20,7 @@ import {
   UnplugIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
+import { AgentHistory } from "@/components/agent-history"
 import { BackupsDialog } from "@/components/backups-dialog"
 import { ErrorMessage } from "@/components/error-message"
 import { FolderDialog, type FolderEdit } from "@/components/folder-dialog"
@@ -150,6 +151,7 @@ export function App() {
 
   const fail = (reason: unknown) => setNotice(String(reason))
   const agents = useAgents(settings.agents, fail)
+  const [history, setHistory] = useState(false)
   const refresh = async () => {
     const read = await readLibrary()
     setLibrary(read)
@@ -984,12 +986,17 @@ export function App() {
           agents={agents}
           onChange={changeSettings}
           onClose={() => setSetup(null)}
+          onHistory={() => {
+            setSetup(null)
+            setHistory(true)
+          }}
           onReset={resetSettings}
           portable={portable}
           settings={settings}
           tab={setup}
         />
       )}
+      {history && <AgentHistory onClose={() => setHistory(false)} />}
       <ConfirmDialog onClose={() => setQuestion(null)} question={question} />
     </div>
   )

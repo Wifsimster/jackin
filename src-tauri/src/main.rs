@@ -48,6 +48,7 @@ fn main() {
             journal::start(app.handle());
             vault::init();
             app.manage(library::Library::open(app.handle()));
+            app.manage(agents::history(app.handle())?);
             updates::watch(app.handle().clone());
             // Réduit à 16 pixels, le logo complet devient illisible : Alt+Tab et l'aperçu de la barre
             // des tâches ont le leur.
@@ -60,7 +61,9 @@ fn main() {
             sessions::receive_input(context.app_handle(), request)
         })
         .invoke_handler(tauri::generate_handler![
+            agents::list_agent_actions,
             agents::set_agents,
+            agents::show_agent_history,
             diagnostics::interface_ready,
             diagnostics::measure,
             journal::show_journal,

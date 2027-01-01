@@ -23,6 +23,8 @@ declare global {
     folders: { path: string[]; icon: string; position?: number }[]
     keys: Record<string, unknown>[]
     agent: string[] | null
+    /** Historique des agents. */
+    actions: Record<string, unknown>[]
     finish: (error?: string) => void
     /** Pourquoi les sessions sont illisibles. */
     broken?: string
@@ -41,6 +43,7 @@ async function fakeBackend(page: Page) {
     window.folders = []
     window.keys = []
     window.agent = []
+    window.actions = []
     const key = (name: string, more = {}) => ({
       path: `C:\\Users\\bob\\.ssh\\${name}`,
       name,
@@ -121,6 +124,8 @@ async function fakeBackend(page: Page) {
             url: "http://127.0.0.1:47822/mcp",
             token: args.renew ? "neuf" : "secret",
           }
+        case "list_agent_actions":
+          return window.actions
         case "list_backups":
           return [
             {
@@ -2853,6 +2858,54 @@ test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
     [true, true],
     [false, false],
   ])
+})
+
+test("l'historique montre ce que font les agents", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "Agents" }).click()
+  // Même accès fermé : ce qui a été fait reste à voir.
+  await page.getByRole("button", { name: "Voir l'historique" }).click()
+  const history = page.getByRole("dialog", { name: "Historique des agents" })
+  await expect(history.getByText("Aucun agent ne s'est encore")).toBeVisible()
+
+  await page.evaluate(() => {
+    const at = Date.now() - 5000
+    const about = {
+      agent: "claude-code",
+      server: "demo-web",
+      address: "bob@demo-web:22",
+    }
+    const end = { at: at + 1200, stopped: false }
+    window.actions = [
+      { ...about, id: "4", at, tool: "run_command", command: "sleep 30" },
+      {
+        ...about,
+        id: "3",
+        at,
+        tool: "run_command",
+        command: "cd /srv/app\ngit pull \u202e",
+        end: { ...end, status: 1 },
+      },
+      { ...about, id: "2", at, tool: "read_terminal", end },
+      { id: "1", at, agent: "claude-code", tool: "list_servers", end },
+    ]
+    window.fire("agent-action", null)
+  })
+  const rows = history.getByRole("listitem")
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText("En cours")
+  await expect(rows.nth(1)).toContainText("git pull ⟨U+202E⟩")
+  await expect(rows.nth(1)).toContainText("Code 1 en 1,2 s")
+  await expect(rows.nth(2)).toContainText("Lecture du terminal · demo-web")
+  await expect(rows.nth(3)).toContainText("Réussie")
+  await page.screenshot({ path: "test-results/historique-agents.png" })
+  await history.getByRole("button", { name: "Ouvrir le fichier" }).click()
+  expect(
+    await page.evaluate(() =>
+      window.calls.some((c) => c.command === "show_agent_history"),
+    ),
+  ).toBe(true)
 })
 
 test("un agent lit le terminal de la session demandée", async ({ page }) => {

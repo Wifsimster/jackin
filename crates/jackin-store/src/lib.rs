@@ -1,6 +1,7 @@
 //! Sessions enregistrées. Aucun secret ici : ils vont dans le coffre de Windows.
 
 mod backups;
+mod history;
 mod mobaxterm;
 mod ssh_config;
 
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use backups::Backups;
 pub use backups::{Backup, Reason};
+pub use history::{Action, Ending, Entry, History};
 pub use mobaxterm::{Imported, parse as parse_mobaxterm};
 pub use ssh_config::read as read_ssh_config;
 

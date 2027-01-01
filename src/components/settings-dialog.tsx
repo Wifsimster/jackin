@@ -63,6 +63,7 @@ export function SettingsDialog(
     tab: SettingsTab
     portable: boolean
     agents: Agents
+    onHistory: () => void
     onReset: () => void
     onClose: () => void
   },
@@ -82,7 +83,7 @@ export function SettingsDialog(
           className="flex min-h-0 flex-col"
           onValueChange={setTab}
           // Hauteur fixe : les boutons ne bougent pas d'un onglet à l'autre.
-          style={{ height: "27rem" }}
+          style={{ height: "30rem" }}
           value={tab}
         >
           <Tabs.List className="mx-6 mb-4 w-auto" render={<SegmentedControl />}>
@@ -110,6 +111,7 @@ export function SettingsDialog(
               <AgentAccess
                 agents={props.agents}
                 onChange={onChange}
+                onHistory={props.onHistory}
                 settings={settings}
               />
             </Tabs.Panel>
@@ -313,8 +315,9 @@ function Keys({ settings: { shortcuts }, onChange }: Props) {
 function AgentAccess({
   settings,
   onChange,
+  onHistory,
   agents: { access, error, renew },
-}: Props & { agents: Agents }) {
+}: Props & { agents: Agents; onHistory: () => void }) {
   const [status, setStatus] = useState("")
   const copy = (text: string, done: string) => () =>
     void writeClipboard(text).then(
@@ -373,6 +376,14 @@ function AgentAccess({
             </Row>
           </>
         )}
+        <Row
+          hint="Tout ce que les agents ont fait dans JackIn."
+          label="Historique"
+        >
+          <Button onClick={onHistory} size="sm" variant="outline">
+            Voir l'historique
+          </Button>
+        </Row>
       </Rows>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-xs">
         <li>

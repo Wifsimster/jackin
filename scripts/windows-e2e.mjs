@@ -257,6 +257,16 @@ try {
   const command = "cmd /c set /a 4200+42"
   const ran = await agent("run_command", { session: ours, command })
   assert.match(ran.structuredContent.stdout, /4242/)
+  // Tout ce qu'il a fait se retrouve dans l'historique.
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "Agents" }).click()
+  await page.getByRole("button", { name: "Voir l'historique" }).click()
+  const history = page.getByRole("dialog", { name: "Historique des agents" })
+  await expect(history.getByRole("listitem")).toHaveCount(3)
+  await expect(history.getByRole("listitem").first()).toContainText(command)
+  await expect(history.getByRole("listitem").first()).toContainText("Réussie")
+  await shot("3-historique")
+  await history.getByRole("button", { name: "Terminé" }).click()
   await page.locator(".xterm-screen").click()
 
   // La reconnexion garde l'affichage, même si OpenSSH pour Windows efface l'écran.

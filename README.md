@@ -114,7 +114,7 @@ Une page encore en préparation sur le serveur s'ouvre dans le navigateur de vot
 
 ### Se faire aider par un agent
 
-Un agent, Claude Code par exemple, peut se servir de JackIn : il voit la liste de vos serveurs, l'état de ceux qui sont ouverts et ce qu'affiche leur terminal. Il y exécute aussi des commandes, en totale autonomie : JackIn ne vous demande pas de les valider.
+Un agent, Claude Code par exemple, peut se servir de JackIn : il voit la liste de vos serveurs, l'état de ceux qui sont ouverts et ce qu'affiche leur terminal. Il y exécute aussi des commandes, en totale autonomie : JackIn ne vous demande pas de les valider. Tout ce qu'il fait se retrouve ensuite dans l'historique : Réglages, « Agents », « Voir l'historique ».
 
 Cet accès est fermé au départ. Pour l'ouvrir : Réglages, « Agents », puis collez la commande proposée dans un terminal de votre PC. L'agent ne reçoit jamais vos mots de passe ni vos clés, mais il agit avec les droits de vos sessions ouvertes, et ce qu'il lit part chez son fournisseur.
 

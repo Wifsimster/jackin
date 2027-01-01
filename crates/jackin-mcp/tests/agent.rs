@@ -1,12 +1,16 @@
 //! Un vrai client MCP face au serveur, avec une application simulée.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use jackin_mcp::{
-    BoxFuture, CancellationToken, Desk, Order, Overview, Ran, Running, Server, Terminal, serve,
+    Action, BoxFuture, CancellationToken, Desk, Ending, Order, Overview, Ran, Running, Server,
+    Terminal, serve,
 };
 use rmcp::{
     RoleClient, ServiceExt,
@@ -29,11 +33,28 @@ const TOKEN: &str = "jeton-de-test";
 #[derive(Default)]
 struct FakeDesk {
     orders: Mutex<Vec<Order>>,
+    history: Mutex<Vec<(Action, Option<Ending>)>>,
+    /// L'historique ne peut pas s'écrire.
+    full: AtomicBool,
     waiting: Arc<Notify>,
     stopped: Arc<Notify>,
 }
 
 impl Desk for FakeDesk {
+    fn start(&self, action: Action) -> Result<String, String> {
+        if self.full.load(Ordering::Relaxed) {
+            return Err("Historique impossible".into());
+        }
+        let mut history = self.history.lock().unwrap();
+        history.push((action, None));
+        Ok((history.len() - 1).to_string())
+    }
+
+    fn end(&self, action: String, ending: Ending) {
+        let place: usize = action.parse().unwrap();
+        self.history.lock().unwrap()[place].1 = Some(ending);
+    }
+
     fn overview(&self) -> Result<Overview, String> {
         Ok(Overview {
             servers: vec![Server {
@@ -172,7 +193,6 @@ async fn a_command_runs_as_written() {
             (orders[0].command.as_str(), orders[0].seconds),
             ("df -h", 600)
         );
-        assert!(!orders[0].agent.is_empty());
     }
 
     let failed = json!({ "session": "s1", "command": "rm -rf /tmp/x" });
@@ -186,6 +206,58 @@ async fn a_command_runs_as_written() {
         call(&agent, "run_command", empty).await.is_error,
         Some(true)
     );
+    assert_eq!(desk.orders.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn everything_an_agent_does_is_recorded() {
+    let (desk, running) = start().await;
+    let agent = connect(running.port, TOKEN).await.unwrap();
+    call(&agent, "list_servers", json!({})).await;
+    call(&agent, "read_terminal", json!({ "session": "s2" })).await;
+    call(&agent, "server_status", json!({ "session": "s1" })).await;
+    for command in ["df -h", "rm x"] {
+        let order = json!({ "session": "s1", "command": command });
+        call(&agent, "run_command", order).await;
+    }
+    let seen: Vec<_> = {
+        let history = desk.history.lock().unwrap();
+        assert!(history.iter().all(|(action, _)| !action.agent.is_empty()));
+        let each = history.iter().cloned().map(|(action, ending)| {
+            let Ending { error, status, .. } = ending.unwrap();
+            (action.tool, action.session, action.command, error, status)
+        });
+        each.collect()
+    };
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(
+        seen,
+        [
+            ("list_servers", None, None, None, None),
+            (
+                "read_terminal",
+                some("s2"),
+                None,
+                some("Session fermée"),
+                None
+            ),
+            ("server_status", some("s1"), None, None, None),
+            ("run_command", some("s1"), some("df -h"), None, Some(0)),
+            (
+                "run_command",
+                some("s1"),
+                some("rm x"),
+                some("Connexion perdue"),
+                None
+            ),
+        ]
+    );
+
+    // Sans trace possible, rien ne part.
+    desk.full.store(true, Ordering::Relaxed);
+    let order = json!({ "session": "s1", "command": "df -h" });
+    let refused = call(&agent, "run_command", order).await;
+    assert_eq!(text(&refused), "Historique impossible");
     assert_eq!(desk.orders.lock().unwrap().len(), 2);
 }
 

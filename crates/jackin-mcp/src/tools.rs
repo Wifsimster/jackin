@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Desk, Order, Overview, Ran, departure::Departure};
+use crate::{Action, Desk, Ending, Order, Overview, Ran, departure::Departure};
 
 const INSTRUCTIONS: &str = "\
 JackIn est le client SSH de l'utilisateur. Commence par list_servers : les autres outils demandent \
@@ -66,12 +66,52 @@ impl Tools {
         Self { desk, stop }
     }
 
+    /// Fait `work` entre deux lignes de l'historique.
+    async fn noted<T>(
+        &self,
+        context: &RequestContext<RoleServer>,
+        tool: &'static str,
+        session: Option<&str>,
+        command: Option<&str>,
+        work: impl Future<Output = Result<T, String>>,
+        ending: impl FnOnce(&T) -> Ending,
+    ) -> Result<T, String> {
+        let agent = context.client_info().map_or_else(String::new, |client| {
+            let name = client.name.chars().filter(|c| !c.is_control());
+            name.take(40).collect()
+        });
+        let action = self.desk.start(Action {
+            agent,
+            tool,
+            session: session.map(Into::into),
+            command: command.map(Into::into),
+        })?;
+        let done = work.await;
+        let ending = match &done {
+            Ok(done) => ending(done),
+            Err(error) => Ending {
+                error: Some(error.clone()),
+                ..Ending::default()
+            },
+        };
+        self.desk.end(action, ending);
+        done
+    }
+
     #[tool(
         description = "Liste les serveurs enregistrés dans JackIn, et les sessions ouvertes avec leur identifiant.",
         annotations(title = "Serveurs", read_only_hint = true, open_world_hint = false)
     )]
-    fn list_servers(&self) -> Result<Json<Overview>, String> {
-        self.desk.overview().map(Json)
+    async fn list_servers(
+        &self,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Json<Overview>, String> {
+        let work = async { self.desk.overview() };
+        self.noted(&context, "list_servers", None, None, work, |_| {
+            Ending::default()
+        })
+        .await
+        .map(Json)
     }
 
     #[tool(
@@ -81,8 +121,20 @@ impl Tools {
     async fn read_terminal(
         &self,
         Parameters(Reading { session, lines }): Parameters<Reading>,
+        context: RequestContext<RoleServer>,
     ) -> Result<String, String> {
-        let text = self.desk.read(session).await?.replace("\r\n", "\n");
+        let work = async { self.desk.read(session.clone()).await };
+        let text = self
+            .noted(
+                &context,
+                "read_terminal",
+                Some(&session),
+                None,
+                work,
+                |_| Ending::default(),
+            )
+            .await?
+            .replace("\r\n", "\n");
         Ok(last_lines(&text, lines.unwrap_or(LINES).min(MOST_LINES)).into())
     }
 
@@ -93,11 +145,19 @@ impl Tools {
     async fn server_status(
         &self,
         Parameters(OnSession { session }): Parameters<OnSession>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, String> {
-        self.desk
-            .measure(session)
-            .await
-            .map(CallToolResult::structured)
+        let work = async { self.desk.measure(session.clone()).await };
+        self.noted(
+            &context,
+            "server_status",
+            Some(&session),
+            None,
+            work,
+            |_| Ending::default(),
+        )
+        .await
+        .map(CallToolResult::structured)
     }
 
     #[tool(
@@ -119,12 +179,8 @@ impl Tools {
     ) -> Result<Json<Ran>, String> {
         let command = cleaned(&command)?;
         let order = Order {
-            session,
-            command,
-            agent: context.client_info().map_or_else(String::new, |client| {
-                let name = client.name.chars().filter(|c| !c.is_control());
-                name.take(40).collect()
-            }),
+            session: session.clone(),
+            command: command.clone(),
             seconds: timeout_seconds.unwrap_or(SECONDS).clamp(1, MOST_SECONDS),
         };
         let departure = context
@@ -134,20 +190,36 @@ impl Tools {
             .map(|Departure(gone)| gone.clone())
             .unwrap_or_default();
         let stop = self.stop.child_token();
-        let ran = self.desk.run(order, stop.clone());
-        tokio::pin!(ran);
-        tokio::select! {
-            ran = &mut ran => ran,
-            () = context.ct.cancelled() => {
-                stop.cancel();
-                // Une commande déjà partie doit encore être arrêtée sur le serveur.
-                ran.await
+        let work = async {
+            let ran = self.desk.run(order, stop.clone());
+            tokio::pin!(ran);
+            tokio::select! {
+                ran = &mut ran => ran,
+                () = context.ct.cancelled() => {
+                    stop.cancel();
+                    // Une commande déjà partie doit encore être arrêtée sur le serveur.
+                    ran.await
+                }
+                () = departure.cancelled() => {
+                    stop.cancel();
+                    ran.await
+                }
             }
-            () = departure.cancelled() => {
-                stop.cancel();
-                ran.await
-            }
-        }
+        };
+        let ending = |ran: &Ran| Ending {
+            status: ran.status,
+            stopped: ran.timed_out,
+            ..Ending::default()
+        };
+        self.noted(
+            &context,
+            "run_command",
+            Some(&session),
+            Some(&command),
+            work,
+            ending,
+        )
+        .await
         .map(Json)
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { type AgentAccess, setAgents } from "@/lib/backend"
+import { type AgentAccess, type AgentAction, setAgents } from "@/lib/backend"
 
 export type Agents = {
   /** `null` tant que l'accès n'est pas ouvert. */
@@ -42,6 +42,39 @@ export function useAgents(
 
   return { access, error, renew: () => void apply(true) }
 }
+
+/** Ce que fait chaque outil, dans l'historique. */
+export const TOOLS: Record<string, string> = {
+  list_servers: "Liste des serveurs",
+  read_terminal: "Lecture du terminal",
+  server_status: "Mesure du serveur",
+  run_command: "Commande",
+}
+
+const seconds = new Intl.NumberFormat("fr", { maximumFractionDigits: 1 })
+/** Plus que la plus longue commande permise. */
+const LONGEST = 11 * 60 * 1000
+
+export function actionEnd({ at, end }: AgentAction, now: number) {
+  if (!end)
+    return {
+      text: now - at < LONGEST ? "En cours" : "Fin inconnue",
+      failed: false,
+    }
+  const time = `${seconds.format((end.at - at) / 1000)} s`
+  if (end.error) return { text: `Échec en ${time}`, failed: true }
+  if (end.stopped) return { text: `Arrêtée après ${time}`, failed: true }
+  if (end.status) return { text: `Code ${end.status} en ${time}`, failed: true }
+  return { text: `Réussie en ${time}`, failed: false }
+}
+
+/** Un caractère invisible, ou qui change l'ordre du texte, ne doit pas déguiser une commande. */
+export const revealHidden = (text: string) =>
+  text.replace(
+    /(?![\n\t])[\p{Cc}\p{Cf}]/gu,
+    (c) =>
+      `⟨U+${c.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")}⟩`,
+  )
 
 /** À coller dans un terminal, pour Claude Code. */
 export const claudeCommand = ({ url, token }: AgentAccess) =>

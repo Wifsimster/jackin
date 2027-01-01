@@ -132,7 +132,8 @@ Serveur MCP (HTTP « streamable », [rmcp](https://github.com/modelcontextprotoc
 - Une commande part aussitôt, sans accord : ouvrir l'accès vaut pour toutes. L'agent a les droits de la session.
 - Si l'agent renonce ou disparaît, sa commande en cours est arrêtée.
 - Durée limitée à 60 s par défaut, 10 minutes au plus. De chaque sortie, les 16 premiers et 16 derniers Ko sont gardés.
-- Le journal note le serveur et le nom que l'agent se donne, jamais la commande : elle peut contenir un secret.
+- Chaque action est notée dans un historique avant de commencer, puis à sa fin : date, nom que l'agent se donne, serveur, commande, code de sortie ou erreur. Si l'historique ne peut pas s'écrire, rien n'est fait. Réglages → « Agents » montre les 500 dernières.
+- Les commandes y sont en clair, avec les secrets qu'elles contiennent ; leurs sorties n'y sont pas. Le journal de diagnostic ne reçoit ni les unes ni les autres.
 - Écartés : l'accord demandé à chaque commande, qui bloquait l'agent, et le Bureau à distance.
 
 ## Architecture
