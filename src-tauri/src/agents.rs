@@ -1,13 +1,16 @@
-//! Accès des agents (MCP) : ce que la fenêtre leur montre, et l'accord demandé à l'utilisateur.
+//! Accès des agents (MCP) : ce que la fenêtre leur montre, et les commandes qu'ils lancent.
 
-use std::{io, sync::Arc, time::Duration};
+use std::{io, path::PathBuf, sync::Arc, time::Duration};
 
 use jackin_mcp::{
-    BoxFuture, CancellationToken, Desk, Order, Overview, Ran, Running, Server, Terminal, serve,
+    Action, BoxFuture, CancellationToken, Desk, Ending, Order, Overview, Ran, Running, Server,
+    Terminal, serve,
 };
+use jackin_store::{Entry, History};
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 use tokio::{
     sync::Mutex,
     time::{sleep, timeout},
@@ -21,8 +24,8 @@ use crate::{
 
 /// Fixe : les agents le retiennent dans leur configuration. Hors de la plage que Windows distribue.
 const PORT: u16 = 47822;
-/// Après, l'agent a sans doute renoncé : un accord tardif surprendrait.
-const APPROVAL: Duration = Duration::from_secs(300);
+/// Actions montrées ; le fichier en garde davantage.
+const SHOWN: usize = 500;
 const READING: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -87,9 +90,61 @@ async fn open(desk: Arc<Window>, token: &str) -> Result<Running, String> {
     }
 }
 
+/// À côté du journal de diagnostic.
+pub fn history(app: &AppHandle) -> tauri::Result<History> {
+    let folder: PathBuf = app.path().app_log_dir()?;
+    Ok(History::at(folder.join("agents.jsonl")))
+}
+
+#[tauri::command]
+pub async fn list_agent_actions(history: State<'_, History>) -> Result<Vec<Entry>, String> {
+    history
+        .last(SHOWN)
+        .map_err(|e| format!("Lecture de l'historique des agents impossible : {e}"))
+}
+
+/// Montre le fichier complet dans l'Explorateur.
+#[tauri::command]
+pub async fn show_agent_history(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .reveal_item_in_dir(app.state::<History>().path())
+        .map_err(|e| e.to_string())
+}
+
 struct Window(AppHandle);
 
 impl Desk for Window {
+    fn start(&self, action: Action) -> Result<String, String> {
+        let sessions = self.0.state::<Sessions>();
+        let about = action.session.and_then(|id| sessions.find(&id));
+        let (server, address) = about.map(|(about, _)| (about.name, about.address)).unzip();
+        let action = jackin_store::Action {
+            agent: action.agent,
+            tool: action.tool.into(),
+            server,
+            address,
+            command: action.command,
+        };
+        let history = self.0.state::<History>();
+        let id = history
+            .start(action)
+            .map_err(|e| format!("Rien n'a été fait : l'historique ne peut pas s'écrire ({e})"))?;
+        let _ = self.0.emit("agent-action", ());
+        Ok(id)
+    }
+
+    fn end(&self, action: String, ending: Ending) {
+        let ending = jackin_store::Ending {
+            error: ending.error,
+            status: ending.status,
+            stopped: ending.stopped,
+        };
+        if let Err(error) = self.0.state::<History>().end(action, ending) {
+            tracing::warn!("fin non notée dans l'historique des agents : {error}");
+        }
+        let _ = self.0.emit("agent-action", ());
+    }
+
     fn overview(&self) -> Result<Overview, String> {
         let saved = self.0.state::<Library>().sessions()?;
         Ok(Overview {
@@ -134,39 +189,8 @@ impl Desk for Window {
     fn run(&self, order: Order, stop: CancellationToken) -> BoxFuture<Result<Ran, String>> {
         let app = self.0.clone();
         Box::pin(async move {
-            // Retenue avant l'accord : c'est sur ce serveur, et aucun autre, qu'il portera.
             let (about, connection) = find(&app, &order.session)?;
-            let server = about.address.clone();
-            let question = |id| {
-                json!({
-                    "id": id,
-                    "server": about.name,
-                    "address": about.address,
-                    "command": order.command,
-                    "agent": order.agent,
-                    "seconds": order.seconds,
-                })
-            };
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.request_user_attention(Some(UserAttentionType::Informational));
-            }
-            // Le journal ne reçoit pas la commande : elle peut contenir un secret.
-            tracing::info!(server, "commande proposée par un agent");
-            let answer = tokio::select! {
-                // D'abord l'abandon : arrivé en même temps que l'accord, il l'emporte.
-                biased;
-                () = stop.cancelled() => return Err("Demande abandonnée".into()),
-                answer = timeout(APPROVAL, sessions::ask_window(&app, "agent-order", question)) => answer,
-            };
-            match answer {
-                Ok(Some(_)) => {}
-                Ok(None) => {
-                    tracing::info!(server, "commande refusée");
-                    return Err("L'utilisateur a refusé cette commande".into());
-                }
-                Err(_) => return Err("L'utilisateur n'a pas répondu : rien n'a été lancé".into()),
-            }
-            tracing::info!(server, "commande acceptée");
+            let server = about.address;
             let end = async {
                 tokio::select! {
                     () = sleep(Duration::from_secs(order.seconds)) => {}
@@ -196,9 +220,4 @@ fn find(app: &AppHandle, id: &str) -> Result<(Terminal, Arc<jackin_core::Session
          l'utilisateur d'ouvrir le serveur dans JackIn"
             .into()
     })
-}
-
-/// Une demande sans réponse disparaît de l'écran.
-pub fn withdraw(app: &AppHandle, id: u64) {
-    let _ = app.emit("agent-withdrawn", id);
 }

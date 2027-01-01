@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react"
-import {
-  type AgentAccess,
-  type AgentOrder,
-  answerPrompt,
-  onAgentOrder,
-  onAgentWithdrawn,
-  setAgents,
-} from "@/lib/backend"
+import { type AgentAccess, type AgentAction, setAgents } from "@/lib/backend"
 
 export type Agents = {
   /** `null` tant que l'accès n'est pas ouvert. */
@@ -17,24 +10,13 @@ export type Agents = {
   renew: () => void
 }
 
-const without = (orders: AgentOrder[], id: number) =>
-  orders.filter((order) => order.id !== id)
-
-/** Ouvre l'accès des agents selon le réglage, et tient la file de leurs commandes à approuver. */
-export function useAgents(enabled: boolean, onFail: (reason: unknown) => void) {
+/** Ouvre l'accès des agents selon le réglage. */
+export function useAgents(
+  enabled: boolean,
+  onFail: (reason: unknown) => void,
+): Agents {
   const [access, setAccess] = useState<AgentAccess | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [orders, setOrders] = useState<AgentOrder[]>([])
-
-  useEffect(() => {
-    const listening = [
-      onAgentOrder((order) => setOrders((all) => [...all, order])),
-      onAgentWithdrawn((id) => setOrders((all) => without(all, id))),
-    ]
-    return () => {
-      for (const listener of listening) void listener.then((stop) => stop())
-    }
-  }, [])
 
   const apply = async (renew: boolean, isCurrent = () => true) => {
     try {
@@ -58,13 +40,41 @@ export function useAgents(enabled: boolean, onFail: (reason: unknown) => void) {
     }
   }, [enabled])
 
-  const answer = (id: number, accepted: boolean) => {
-    void answerPrompt(id, accepted ? [] : null)
-    setOrders((all) => without(all, id))
-  }
-  const agents: Agents = { access, error, renew: () => void apply(true) }
-  return { agents, orders, answer }
+  return { access, error, renew: () => void apply(true) }
 }
+
+/** Ce que fait chaque outil, dans l'historique. */
+export const TOOLS: Record<string, string> = {
+  list_servers: "Liste des serveurs",
+  read_terminal: "Lecture du terminal",
+  server_status: "Mesure du serveur",
+  run_command: "Commande",
+}
+
+const seconds = new Intl.NumberFormat("fr", { maximumFractionDigits: 1 })
+/** Plus que la plus longue commande permise. */
+const LONGEST = 11 * 60 * 1000
+
+export function actionEnd({ at, end }: AgentAction, now: number) {
+  if (!end)
+    return {
+      text: now - at < LONGEST ? "En cours" : "Fin inconnue",
+      failed: false,
+    }
+  const time = `${seconds.format((end.at - at) / 1000)} s`
+  if (end.error) return { text: `Échec en ${time}`, failed: true }
+  if (end.stopped) return { text: `Arrêtée après ${time}`, failed: true }
+  if (end.status) return { text: `Code ${end.status} en ${time}`, failed: true }
+  return { text: `Réussie en ${time}`, failed: false }
+}
+
+/** Un caractère invisible, ou qui change l'ordre du texte, ne doit pas déguiser une commande. */
+export const revealHidden = (text: string) =>
+  text.replace(
+    /(?![\n\t])[\p{Cc}\p{Cf}]/gu,
+    (c) =>
+      `⟨U+${c.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")}⟩`,
+  )
 
 /** À coller dans un terminal, pour Claude Code. */
 export const claudeCommand = ({ url, token }: AgentAccess) =>

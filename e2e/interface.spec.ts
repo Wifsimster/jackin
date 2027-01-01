@@ -23,6 +23,8 @@ declare global {
     folders: { path: string[]; icon: string; position?: number }[]
     keys: Record<string, unknown>[]
     agent: string[] | null
+    /** Historique des agents. */
+    actions: Record<string, unknown>[]
     finish: (error?: string) => void
     /** Pourquoi les sessions sont illisibles. */
     broken?: string
@@ -41,6 +43,7 @@ async function fakeBackend(page: Page) {
     window.folders = []
     window.keys = []
     window.agent = []
+    window.actions = []
     const key = (name: string, more = {}) => ({
       path: `C:\\Users\\bob\\.ssh\\${name}`,
       name,
@@ -121,6 +124,8 @@ async function fakeBackend(page: Page) {
             url: "http://127.0.0.1:47822/mcp",
             token: args.renew ? "neuf" : "secret",
           }
+        case "list_agent_actions":
+          return window.actions
         case "list_backups":
           return [
             {
@@ -2813,16 +2818,6 @@ test("un Bureau à distance partage l'écran, puis dit pourquoi il se ferme", as
   expect(ended).toBe(1)
 })
 
-const order = (id: number, more = {}) => ({
-  id,
-  server: "demo-web",
-  address: "bob@demo-web:2222",
-  command: "df -h",
-  agent: "claude-code",
-  seconds: 60,
-  ...more,
-})
-
 test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
   await fakeBackend(page)
   const asked = () =>
@@ -2844,6 +2839,7 @@ test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
   expect(await clipboard()).toBe(
     'claude mcp add --scope user --transport http jackin http://127.0.0.1:47822/mcp --header "Authorization: Bearer secret"',
   )
+  await expect(settings.getByText("sans te demander ton accord")).toBeVisible()
   // Le jeton ne s'affiche pas : l'écran peut être partagé.
   await expect(settings.getByText("secret")).toBeHidden()
   await page.screenshot({ path: "test-results/agents.png" })
@@ -2864,79 +2860,52 @@ test("l'accès des agents s'ouvre dans les réglages", async ({ page }) => {
   ])
 })
 
-test("une commande d'agent attend un vrai accord", async ({ page }) => {
-  await connect(page)
-  await page.locator(".xterm-screen").click()
-  const command = "cd /srv/app\ngit pull\nsystemctl restart app"
-  await page.evaluate(
-    (o) => window.fire("agent-order", o),
-    order(70, { command }),
-  )
-  const dialog = page.getByRole("dialog", {
-    name: "Exécuter cette commande sur demo-web ?",
+test("l'historique montre ce que font les agents", async ({ page }) => {
+  await fakeBackend(page)
+  await page.getByRole("button", { name: "Réglages" }).click()
+  await page.getByRole("tab", { name: "Agents" }).click()
+  // Même accès fermé : ce qui a été fait reste à voir.
+  await page.getByRole("button", { name: "Voir l'historique" }).click()
+  const history = page.getByRole("dialog", { name: "Historique des agents" })
+  await expect(history.getByText("Aucun agent ne s'est encore")).toBeVisible()
+
+  await page.evaluate(() => {
+    const at = Date.now() - 5000
+    const about = {
+      agent: "claude-code",
+      server: "demo-web",
+      address: "bob@demo-web:22",
+    }
+    const end = { at: at + 1200, stopped: false }
+    window.actions = [
+      { ...about, id: "4", at, tool: "run_command", command: "sleep 30" },
+      {
+        ...about,
+        id: "3",
+        at,
+        tool: "run_command",
+        command: "cd /srv/app\ngit pull \u202e",
+        end: { ...end, status: 1 },
+      },
+      { ...about, id: "2", at, tool: "read_terminal", end },
+      { id: "1", at, agent: "claude-code", tool: "list_servers", end },
+    ]
+    window.fire("agent-action", null)
   })
-  const run = dialog.getByRole("button", { name: "Exécuter" })
-  // Ce qui était tapé dans le terminal ne répond pas à sa place.
-  await expect(run).toBeDisabled()
-  await expect(dialog.getByText("git pull")).toBeFocused()
-  await expect(run).toBeEnabled()
-  await page.keyboard.press("Enter")
-  await page.keyboard.press("Space")
-  await run.focus()
-  await page.keyboard.press("Enter")
-  await page.keyboard.press("Space")
-  await expect(dialog.getByText("bob@demo-web:2222")).toBeVisible()
-  await expect(dialog.getByText("« claude-code »")).toBeVisible()
-  expect(await answers(page)).toEqual([])
-  await page.screenshot({ path: "test-results/commande-agent.png" })
-
-  // La suivante repart d'un bouton inactif : un double clic n'en accepte pas deux.
-  await page.evaluate((o) => window.fire("agent-order", o), order(71))
-  await expect(dialog.getByText("1 autre demande en attente.")).toBeVisible()
-  await run.dblclick()
-  await expect(dialog.getByText("df -h")).toBeVisible()
-  expect(await answers(page)).toEqual([
-    { id: 70, answers: [], remember: false },
-  ])
-  await page.keyboard.press("Escape")
-  await expect(dialog).toBeHidden()
-  expect((await answers(page)).at(-1)).toEqual({
-    id: 71,
-    answers: null,
-    remember: false,
-  })
-})
-
-test("la fin d'une longue commande d'agent doit être vue", async ({ page }) => {
-  await connect(page)
-  const command = `df -h${"\n".repeat(40)}rm -rf /srv/app`
-  await page.evaluate(
-    (o) => window.fire("agent-order", o),
-    order(75, { command }),
-  )
-  const dialog = page.getByRole("dialog", { name: /Exécuter cette commande/ })
-  const run = dialog.getByRole("button", { name: "Exécuter" })
-  await expect(dialog.getByText("La commande continue plus bas")).toBeVisible()
-  await expect(run).toBeDisabled()
-  await page.keyboard.press("Control+Enter")
-  expect(await answers(page)).toEqual([])
-  await page.keyboard.press("End")
-  await expect(run).toBeEnabled()
-  await page.keyboard.press("Control+Enter")
-  await expect(dialog).toBeHidden()
-  expect(await answers(page)).toEqual([
-    { id: 75, answers: [], remember: false },
-  ])
-})
-
-test("une commande que l'agent n'attend plus disparaît", async ({ page }) => {
-  await connect(page)
-  await page.evaluate((o) => window.fire("agent-order", o), order(80))
-  const dialog = page.getByRole("dialog", { name: /Exécuter cette commande/ })
-  await expect(dialog).toBeVisible()
-  await page.evaluate(() => window.fire("agent-withdrawn", 80))
-  await expect(dialog).toBeHidden()
-  expect(await answers(page)).toEqual([])
+  const rows = history.getByRole("listitem")
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText("En cours")
+  await expect(rows.nth(1)).toContainText("git pull ⟨U+202E⟩")
+  await expect(rows.nth(1)).toContainText("Code 1 en 1,2 s")
+  await expect(rows.nth(2)).toContainText("Lecture du terminal · demo-web")
+  await expect(rows.nth(3)).toContainText("Réussie")
+  await page.screenshot({ path: "test-results/historique-agents.png" })
+  await history.getByRole("button", { name: "Ouvrir le fichier" }).click()
+  expect(
+    await page.evaluate(() =>
+      window.calls.some((c) => c.command === "show_agent_history"),
+    ),
+  ).toBe(true)
 })
 
 test("un agent lit le terminal de la session demandée", async ({ page }) => {

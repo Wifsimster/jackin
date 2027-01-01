@@ -25,11 +25,15 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// Ce que l'application met à disposition d'un agent. Les erreurs sont lues par l'agent.
 pub trait Desk: Send + Sync + 'static {
+    /// Note une action avant qu'elle commence, et retourne de quoi noter sa fin. En erreur, l'action
+    /// n'a pas lieu : rien ne se fait sans trace.
+    fn start(&self, action: Action) -> Result<String, String>;
+    fn end(&self, action: String, ending: Ending);
     fn overview(&self) -> Result<Overview, String>;
     /// Tout ce qu'affiche le terminal, historique compris.
     fn read(&self, session: String) -> BoxFuture<Result<String, String>>;
     fn measure(&self, session: String) -> BoxFuture<Result<serde_json::Value, String>>;
-    /// Ne lance rien sans l'accord de l'utilisateur. `stop` : plus personne n'attend la réponse.
+    /// Lance la commande aussitôt, sans rien demander à l'utilisateur. `stop` : plus personne n'attend la réponse.
     fn run(&self, order: Order, stop: CancellationToken) -> BoxFuture<Result<Ran, String>>;
 }
 
@@ -61,13 +65,31 @@ pub struct Terminal {
     pub address: String,
 }
 
-/// Une commande qu'un agent demande à exécuter.
+/// Ce qu'un agent s'apprête à faire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Action {
+    /// Nom que l'agent se donne : rien ne le prouve.
+    pub agent: String,
+    /// Nom de l'outil.
+    pub tool: &'static str,
+    pub session: Option<String>,
+    pub command: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ending {
+    pub error: Option<String>,
+    /// Code de sortie d'une commande.
+    pub status: Option<u32>,
+    /// Commande arrêtée avant sa fin.
+    pub stopped: bool,
+}
+
+/// Une commande qu'un agent exécute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
     pub session: String,
     pub command: String,
-    /// Nom que l'agent se donne : rien ne le prouve.
-    pub agent: String,
     pub seconds: u64,
 }
 

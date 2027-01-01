@@ -120,21 +120,21 @@ Barre sous chaque session : nom d'hôte et OS, CPU avec mini-graphe, RAM, débit
 ## Agents
 Serveur MCP (HTTP « streamable », [rmcp](https://github.com/modelcontextprotocol/rust-sdk)) sur `127.0.0.1:47822`, ouvert dans Réglages → « Agents ».
 
-| Outil | Effet | Accord |
-|---|---|---|
-| `list_servers` | Serveurs enregistrés et sessions connectées | Non |
-| `read_terminal` | Dernières lignes d'un terminal | Non |
-| `server_status` | Une mesure du moniteur | Non |
-| `run_command` | Une commande, sur un canal à part du terminal | À chaque fois |
+| Outil | Effet |
+|---|---|
+| `list_servers` | Serveurs enregistrés et sessions connectées |
+| `read_terminal` | Dernières lignes d'un terminal |
+| `server_status` | Une mesure du moniteur |
+| `run_command` | Une commande, sur un canal à part du terminal |
 
 - Un jeton, gardé dans le coffre Windows et exigé à chaque requête ; en changer coupe les agents déjà réglés. Les requêtes d'une page web sont refusées.
 - Seulement les sessions déjà connectées : un agent n'ouvre aucune connexion.
-- La commande s'affiche telle qu'elle partira. Un caractère invisible ou qui change l'ordre du texte la fait refuser avant même la question.
-- L'accord se donne à la souris ou par Ctrl+Entrée, après un instant, et une fois la fin de la commande vue : ni une frappe ni un double clic destinés à autre chose ne valent accord.
-- Sans réponse en 5 minutes, si l'agent renonce ou s'il disparaît, la question disparaît et rien n'est lancé.
+- Une commande part aussitôt, sans accord : ouvrir l'accès vaut pour toutes. L'agent a les droits de la session.
+- Si l'agent renonce ou disparaît, sa commande en cours est arrêtée.
 - Durée limitée à 60 s par défaut, 10 minutes au plus. De chaque sortie, les 16 premiers et 16 derniers Ko sont gardés.
-- Le journal note le serveur et la réponse, jamais la commande : elle peut contenir un secret.
-- Écartés : l'accord retenu par serveur, et le Bureau à distance.
+- Chaque action est notée dans un historique avant de commencer, puis à sa fin : date, nom que l'agent se donne, serveur, commande, code de sortie ou erreur. Si l'historique ne peut pas s'écrire, rien n'est fait. Réglages → « Agents » montre les 500 dernières.
+- Les commandes y sont en clair, avec les secrets qu'elles contiennent ; leurs sorties n'y sont pas. Le journal de diagnostic ne reçoit ni les unes ni les autres.
+- Écartés : l'accord demandé à chaque commande, qui bloquait l'agent, et le Bureau à distance.
 
 ## Architecture
 - Rust : SSH, clés, secrets, tunnels, moniteur, configuration, ouverture des liens.

@@ -25,7 +25,6 @@ use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
 use crate::{
-    agents,
     keys::ssh_folder,
     rdp::{self, Pointer},
     vault,
@@ -76,8 +75,8 @@ pub fn name(session: &SavedSession) -> String {
     }
 }
 
-/// Pose à la page une question qui ne vient pas d'une session. `None` : elle refuse. Abandonnée, la
-/// question est retirée de l'écran, et une réponse tardive reste sans effet.
+/// Pose à la page une question qui ne vient pas d'une session. `None` : elle refuse. Après
+/// un abandon, une réponse tardive reste sans effet.
 pub async fn ask_window(
     app: &AppHandle,
     event: &str,
@@ -87,9 +86,7 @@ pub async fn ask_window(
     impl Drop for Asked<'_> {
         fn drop(&mut self) {
             let prompts = &self.0.state::<Sessions>().prompts;
-            if lock(&prompts.waiting).remove(&self.1).is_some() {
-                agents::withdraw(self.0, self.1);
-            }
+            lock(&prompts.waiting).remove(&self.1);
         }
     }
     let (id, reply) = app.state::<Sessions>().prompts.expect();
